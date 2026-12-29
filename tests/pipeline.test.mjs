@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { parseListings, toCsv, parseTable } from "../public/lib/csv.js";
+import { parseLists, decideAll } from "../public/lib/rules.js";
+import { buildEmail, checkDraft } from "../public/lib/email.js";
+import { readPage, writeDraft } from "../public/lib/basic.js";
+import sample from "../public/sample/lists.js";
+
+const csv = readFileSync(new URL("../public/sample/listings.csv", import.meta.url), "utf8");
+const { listings } = parseListings(csv), lists = parseLists(sample);
+const read = (ls) => Object.fromEntries(ls.map((l) => [l.id, readPage(l.page_text)]));
+const run = (ls, f = read(ls)) => decideAll(ls, f, lists, sample.today);
+const sender = { name: "Mark Dixon", company: "SAS 33", email: "mark@example.com", phone: "02 5550 0000" };
+const ids = (rs, d) => rs.filter((r) => r.decision === d).map((r) => r.id).join(" ");
+const base = { ...listings[1], id: "X1", name: "Test Co", email: "x@test.example" };
+const one = (change) => run([{ ...base, ...change }])[0];
+
+test("sample of 20 gets the expected decisions", () => {
+  const r = run(listings);
+  assert.equal(ids(r, "Contact"), "B02 B08 B10 B14 B20");
+  assert.equal(ids(r, "Check first"), "B04 B12 B16");
+  assert.equal(r.length, 20);
+  assert.match(r[14].reason, /Duplicate of B14/);
+  assert.equal(r[17].evidence, "Help@InnerWestLocksmiths.example");
+  assert.match(r[19].warning, /AI assistants/);
+  assert.equal(r[19].to, "quotes@reliableremovals.example");
+});
+test("every sample email passes the checks, with full contact details", () => {
+  const f = read(listings);
+  for (const r of run(listings).filter((r) => r.decision === "Contact")) {
+    const l = listings.find((l) => l.id === r.id), d = writeDraft(l, f[l.id]);
+    assert.deepEqual(checkDraft(d, l, f[l.id], sender), [], l.id);
+  }
+});
+test("friendly wording is not mistaken for a no", () => {
+  assert.equal(one({ page_text: "No job too small, call for bookings." }).decision, "Contact");
+  assert.equal(one({ page_text: "Call us. Please do not email us offers." }).decision, "Do not contact");
+});
+test("limits: 20 staff and day 91 pass; 21 staff and day 90 do not", () => {
+  assert.equal(one({ staff: "20" }).decision, "Contact");
+  assert.equal(one({ staff: "21" }).decision, "Do not contact");
+  const on = (d) => decideAll([base], read([base]), parseLists({ contacted: `X@test.example on ${d}` }), sample.today)[0].decision;
+  assert.equal(on("30/09/2026"), "Do not contact"); assert.equal(on("29/09/2026"), "Contact");
+});
+test("anything missing or unclear goes to check first", () => {
+  for (const c of [{ staff: "" }, { suburb: "Atlantis" }, { suburb: "Gosford" }, { do_not_contact: "" }, { email_checked: "" }, { page_text: "Nice shop." }]) assert.equal(one(c).decision, "Check first", JSON.stringify(c));
+  assert.equal(run([base], {})[0].decision, "Check first");
+  assert.equal(run([base], { X1: { ...readPage(base.page_text), takes_phone: "Invented quote" } })[0].decision, "Check first");
+});
+test("unreadable list lines are an error, never skipped", () => {
+  assert.throws(() => parseLists({ suppression: "Bob from the cafe" }));
+  assert.throws(() => parseLists({ contacted: "a@b.example on 31/02/2026" }));
+});
+test("bad drafts are rejected", () => {
+  const f = readPage(base.page_text), good = writeDraft(base, f), bad = (c) => checkDraft({ ...good, ...c }, base, f, sender).length > 0;
+  assert.equal(bad({}), false);
+  assert.ok(bad({ message: good.message + " We offer a discount." }) && bad({ page_detail: "Not there" }) && bad({ message: good.message + " word".repeat(40) }));
+});
+test("email html escapes page text and carries the stop button", () => {
+  const m = buildEmail("Hi <img src=x>", sender);
+  assert.ok(!m.html.includes("<img") && m.html.includes("mailto:mark@example.com?subject=STOP") && m.text.endsWith("Reply stop and we won't email again."));
+});
+test("spreadsheet paste without headings works, and csv output is safe", () => {
+  const tsv = "email_checked\tdo_not_contact\tpage_text\n" + listings.map((l) => Object.values(l).join("\t")).join("\n");
+  const p = parseListings(tsv); assert.equal(p.listings.length, 20); assert.equal(p.skipped.length, 1);
+  assert.deepEqual(parseTable(toCsv([{ a: '=1,"x"\ny' }], ["a"]).slice(1), ",")[1], ["'=1,\"x\"\ny"]);
+});
+test("500 listings: right totals", () => {
+  const big = Array.from({ length: 25 }, (_, n) => listings.map((l) => ({ ...l, id: `${l.id}-${n}`, name: `${l.name} ${n}`, email: l.email && `n${n}.${l.email}` }))).flat();
+  const own = parseLists({
+    suppression: big.filter((l) => /^B(05|18)-/.test(l.id)).map((l) => l.email).join("\n"),
+    contacted: big.filter((l) => l.id.startsWith("B07-")).map((l) => `${l.email} on 02/12/2026`).join("\n"),
+    clients: big.filter((l) => l.id.startsWith("B01-")).map((l) => l.name).join("\n") });
+  const r = decideAll(big, read(big), own, sample.today), n = (d) => r.filter((x) => x.decision === d).length;
+  assert.deepEqual([r.length, n("Contact"), n("Check first"), n("Do not contact")], [500, 125, 75, 300]);
+});
+test("AI endpoint: locked without a password, and sends a valid request", async () => {
+  let sent;
+  const facts = { id: "B02", takes_phone: "Bookings by phone only, 7am to 4pm weekdays.", no_phone: null, opt_out: null, closed: null, outside_decision_maker: null, instruction_to_ai: null };
+  const srv = createServer(async (q, s) => { let b = ""; for await (const c of q) b += c; sent = JSON.parse(b); s.setHeader("content-type", "application/json");
+    s.end(JSON.stringify({ id: "m", type: "message", role: "assistant", model: "claude-opus-5-6", stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "text", text: JSON.stringify({ results: [facts, { ...facts, id: "other" }] }) }] })); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  Object.assign(process.env, { ANTHROPIC_BASE_URL: `http://127.0.0.1:${srv.address().port}`, ANTHROPIC_API_KEY: "test", APP_PASSWORD: "pw" });
+  const { POST } = await import("../api/ai.js");
+  const { id, name, trade, page_text } = listings[1];
+  const call = (pw) => POST(new Request("http://x/api/ai", { method: "POST", headers: { "x-app-password": pw }, body: JSON.stringify({ task: "read", listings: [{ id, name, trade, page_text }] }) }));
+  assert.equal((await call("nope")).status, 401); assert.equal(sent, undefined);
+  const ok = await call("pw"); assert.equal(ok.status, 200);
+  assert.deepEqual((await ok.json()).results, [facts]);
+  assert.equal(sent.model, "claude-opus-5-6"); assert.equal(sent.output_config.format.type, "json_schema");
+  srv.close();
+});

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lead sorter</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script>
+</head>
+<body>
+<header><h1>Lead sorter</h1><p>Add business listings. See who to contact, why, and a first email for each. Nothing is ever sent from here.</p></header>
+<main>
+<form id="form">
+  <section>
+    <div class="bar"><h2>Listings</h2><span><button type="button" id="sample">Load the 20 samples</button> <label class="button">Upload CSV<input type="file" id="file" accept=".csv,.tsv,.txt"></label></span></div>
+    <textarea id="listings" rows="7" spellcheck="false" aria-label="Listings" placeholder="Paste from a spreadsheet, or upload a CSV"></textarea>
+    <p class="hint">Columns: id, name, suburb, trade, staff, email, email_checked, do_not_contact, page_text</p>
+  </section>
+  <section class="grid">
+    <label>Suppression list<textarea id="suppression" rows="4" spellcheck="false" placeholder="One email per line"></textarea></label>
+    <label>Already contacted<textarea id="contacted" rows="4" spellcheck="false" placeholder="name@business.com on 31/12/2026"></textarea></label>
+    <label>Current clients<textarea id="clients" rows="4" spellcheck="false" placeholder="One business name per line"></textarea></label>
+  </section>
+  <section class="grid four">
+    <label>Your name<input id="s_name" value="Mark Dixon" required></label>
+    <label>Company<input id="s_company" value="SAS 33" required></label>
+    <label>Reply email<input id="s_email" type="email" placeholder="Needed for the Stop button"></label>
+    <label>Phone<input id="s_phone" type="tel"></label>
+  </section>
+  <section class="bar run">
+    <label>Date <input id="today" type="date" required></label>
+    <label id="modeBox">Mode <select id="mode"><option value="basic">Basic (word patterns)</option><option value="ai" disabled>AI (not set up)</option></select></label>
+    <label id="pwBox" hidden>Password <input id="password" type="password" autocomplete="current-password"></label>
+    <button class="primary" id="go">Sort the leads</button>
+  </section>
+</form>
+<p id="status" role="status"></p>
+<section id="results" hidden>
+  <div class="bar"><div id="filters" role="group" aria-label="Filter by decision"></div><button type="button" id="download">Download CSV</button></div>
+  <p id="notice" class="notice" hidden></p>
+  <div id="rows"></div>
+</section>
+<details class="how"><summary>How each decision is made</summary>
+  <ol>
+    <li><b>Read.</b> Each page is searched for facts, such as "closed" or "no sales emails". Every fact must be an exact quote from the page.</li>
+    <li><b>Do not contact</b> if any of these is true: marked do not contact, their page asks not to be contacted, they asked us to stop, already a client, contacted in the last 90 days, closed, outside Greater Sydney, more than 20 staff, a duplicate, or no phone bookings.</li>
+    <li><b>Check first</b> if there is no email, the email is unchecked, someone else decides, or something is missing or unclear.</li>
+    <li><b>Contact</b> everyone left. The email is built on one true detail from their page and the phone problem it points to.</li>
+  </ol>
+</details>
+</main>
+</body></html>

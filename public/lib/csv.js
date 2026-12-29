@@ -14,7 +14,18 @@ export function parseTable(text, sep) {
 }
 
 export const COLUMNS = ["id", "name", "suburb", "trade", "staff", "email", "email_checked", "do_not_contact", "page_text"];
-export const RESULT_COLUMNS = ["id", "decision", "reason", "evidence", "subject", "body"];
+const ADDED = ["decision", "reason", "evidence", "subject", "body"];
+
+/** The output file: every column from the original listing, unchanged, then what we added. */
+export function outputTable(listings, results) {
+  const given = [...COLUMNS.map((c) => (c === "trade" ? "type" : c)), ...(listings.some((l) => l.website) ? ["website"] : [])];
+  const byId = new Map(listings.map((l) => [l.id, l]));
+  const rows = results.map((r) => {
+    const l = byId.get(r.id), reason = r.problems?.length ? `${r.reason} Email needs writing by hand.` : r.reason;
+    return { ...l, type: l.trade, decision: r.decision, reason, evidence: r.evidence, subject: r.subject, body: r.body };
+  });
+  return { columns: [...given, ...ADDED], rows };
+}
 
 /** Reads CSV or a paste from a spreadsheet, with or without a heading row. */
 export function parseListings(text) {

@@ -107,11 +107,12 @@ test("the brief's own table, with a type heading, reads correctly", () => {
   const p = parseListings([COLUMNS.map((c) => (c === "trade" ? "type" : c)).join("\t"), ...listings.map((l) => COLUMNS.map((c) => l[c]).join("\t"))].join("\n"));
   assert.equal(p.skipped.length, 0); assert.deepEqual(p.listings, listings);
 });
-test("hand-in file has 20 rows and exactly the six columns", () => {
+test("hand-in file keeps every original value and adds the five answer columns", () => {
   const t = parseTable(readFileSync(new URL("../results/sample-results.csv", import.meta.url), "utf8").slice(1), ",");
-  assert.deepEqual(t[0], ["id", "decision", "reason", "evidence", "subject", "body"]); assert.equal(t.length, 21);
-  assert.equal(t.filter((r) => r[5]).length - 1, 5);
-  for (const r of t.slice(1).filter((r) => r[5])) assert.ok(r[5].split(/\s+/).length < 90);
+  assert.deepEqual(t[0], ["id", "name", "suburb", "type", "staff", "email", "email_checked", "do_not_contact", "page_text", "decision", "reason", "evidence", "subject", "body"]);
+  assert.deepEqual(t.slice(1).map((r) => r.slice(0, 9)), listings.map((l) => COLUMNS.map((c) => l[c])));
+  const mails = t.slice(1).filter((r) => r[13]);
+  assert.equal(mails.length, 5); for (const r of mails) assert.ok(r[13].split(/\s+/).length < 90);
 });
 test("AI endpoint: locked without a password, and sends a valid request", async () => {
   let sent;

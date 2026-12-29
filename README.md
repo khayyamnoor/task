@@ -17,7 +17,7 @@ A web page that takes a list of businesses, decides which ones to contact, and w
 
 "Do not contact" always beats "Check first".
 
-The finished answers for the 20 sample listings are in [results/sample-results.csv](results/sample-results.csv): id, decision, reason, evidence, subject and body. Claude wrote those five emails in advance. The website shows the same ones for the samples. Rebuild the file with `node scripts/sample-results.mjs`.
+The finished answers for the 20 sample listings are in [results/sample-results.csv](results/sample-results.csv): every original column, then decision, reason, evidence, subject and body. Claude wrote those five emails in advance. The website shows the same ones for the samples. Rebuild the file with `node scripts/sample-results.mjs`.
 
 ## Trying it
 

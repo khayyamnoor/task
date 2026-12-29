@@ -1,6 +1,6 @@
 // Writes results/sample-results.csv, the hand-in file, with the same code the website uses.
 import { readFileSync, writeFileSync } from "node:fs";
-import { parseListings, toCsv, RESULT_COLUMNS } from "../public/lib/csv.js";
+import { parseListings, toCsv, outputTable } from "../public/lib/csv.js";
 import { parseLists, decideAll } from "../public/lib/rules.js";
 import { readPage } from "../public/lib/basic.js";
 import { buildEmail, checkDraft } from "../public/lib/email.js";
@@ -15,5 +15,6 @@ const rows = decideAll(listings, facts, parseLists(sample), sample.today).map((r
   if (problems.length) throw new Error(`${r.id}: ${problems.join(" ")}`);
   return { ...r, subject: drafts[r.id].subject, body: buildEmail(drafts[r.id].message, sender).text };
 });
-writeFileSync(new URL("../results/sample-results.csv", import.meta.url), toCsv(rows, RESULT_COLUMNS));
+const out = outputTable(listings, rows);
+writeFileSync(new URL("../results/sample-results.csv", import.meta.url), toCsv(out.rows, out.columns));
 console.log(`${rows.length} rows written`);

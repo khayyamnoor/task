@@ -1,4 +1,4 @@
-import { parseListings, toCsv, COLUMNS, RESULT_COLUMNS } from "./lib/csv.js";
+import { parseListings, toCsv, COLUMNS, outputTable } from "./lib/csv.js";
 import { parseLists, decideAll } from "./lib/rules.js";
 import { buildEmail, checkDraft } from "./lib/email.js";
 import { readPage, writeDraft } from "./lib/basic.js";
@@ -10,14 +10,14 @@ import sampleDrafts from "./sample/drafts.js";
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 const SAVED = ["suppression", "contacted", "clients", "s_name", "s_company", "s_email", "s_phone"];
-let results = [], samples = [];
+let results = [], original = [], samples = [];
 // Each tab is its own page with its own link, such as #contact.
 const PAGES = {
   listings: { tab: "Listings" },
   contact: { tab: "Contact", decision: "Contact", note: "Good to contact. Read each email before you send it." },
   "check-first": { tab: "Check first", decision: "Check first", note: "A person needs to confirm something before anyone is contacted." },
   "do-not-contact": { tab: "Do not contact", decision: "Do not contact", note: "Leave these alone. Each one shows the rule that ruled it out." },
-  csv: { tab: "CSV file", note: "Every listing, exactly as it appears in the download." },
+  csv: { tab: "CSV file", note: "Your original columns, then the decision, reason, evidence, subject and body. Scroll sideways to see them all." },
 };
 const LISTS = ["suppression", "contacted", "clients"];
 let startPage = Object.hasOwn(PAGES, location.hash.slice(1)) ? location.hash.slice(1) : null; // keeps a shared tab link working
@@ -83,6 +83,7 @@ $("form").onsubmit = async (e) => {
   e.preventDefault(); $("go").disabled = true;
   try {
     const { listings, skipped } = parseListings($("listings").value);
+    const given = listings.map((l) => ({ ...l })); // kept as provided, before any website text is added
     const lists = parseLists({ suppression: $("suppression").value, contacted: $("contacted").value, clients: $("clients").value });
     for (const id of SAVED) localStorage.setItem(id, $(id).value);
     const sender = { name: $("s_name").value.trim(), company: $("s_company").value.trim(), email: $("s_email").value.trim(), phone: $("s_phone").value.trim() };
@@ -101,7 +102,7 @@ $("form").onsubmit = async (e) => {
     let facts;
     if (ai) { const r = await ask("/api/ai", listings, visit ? 5 : 20, "Reading pages", forAi("read")); facts = r.out; if (r.failed) notes.push(`Some pages were not read, so they are in Check first. ${r.failed}`); }
     else { facts = Object.fromEntries(listings.map((l) => [l.id, readPage(l.page_text)])); notes.push("Basic mode can miss unusual wording. Read each page yourself before contacting anyone."); }
-    results = decideAll(listings, facts, lists, $("today").value);
+    results = decideAll(listings, facts, lists, $("today").value); original = given;
     const byId = new Map(listings.map((l) => [l.id, l])), chosen = results.filter((r) => r.decision === "Contact");
     let drafts = {};
     if (ai && chosen.length) {
@@ -140,17 +141,17 @@ function render() {
   $("download").textContent = `Download CSV (all ${results.length} rows)`;
   const group = results.filter((r) => r.decision === decision);
   $("rows").replaceChildren(...(decision && !group.length ? [el("p", "No listings in this group.")] : group.map(card)));
-  $("preview").replaceChildren(...(now === "csv" ? [sheet(fileRows())] : []));
+  $("preview").replaceChildren(...(now === "csv" ? [sheet(file())] : []));
 }
 addEventListener("hashchange", () => { render(); scrollTo(0, 0); });
 function openPage(name) { if (location.hash === `#${name}`) render(); else location.hash = name; }
 
 // The rows exactly as they go into the file. The preview and the download both use this.
-const fileRows = () => results.map((r) => ({ ...r, reason: r.problems?.length ? `${r.reason} Email needs writing by hand.` : r.reason }));
-function sheet(rows) {
+const file = () => outputTable(original, results);
+function sheet({ rows, columns }) {
   const t = el("table"), head = el("tr"), body = el("tbody"), top = el("thead");
-  head.append(...RESULT_COLUMNS.map((c) => { const h = el("th", c); h.scope = "col"; return h; })); top.append(head);
-  body.append(...rows.map((r) => { const tr = el("tr"); tr.append(...RESULT_COLUMNS.map((c) => el("td", r[c]))); return tr; }));
+  head.append(...columns.map((c) => { const h = el("th", c); h.scope = "col"; return h; })); top.append(head);
+  body.append(...rows.map((r) => { const tr = el("tr"); tr.append(...columns.map((c) => el("td", r[c], c))); return tr; }));
   t.append(top, body); return t;
 }
 
@@ -177,7 +178,8 @@ function card(r) {
 }
 
 $("download").onclick = () => {
-  const a = el("a"); a.href = URL.createObjectURL(new Blob([toCsv(fileRows(), RESULT_COLUMNS)], { type: "text/csv" }));
+  const { rows, columns } = file();
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([toCsv(rows, columns)], { type: "text/csv" }));
   a.download = "lead-decisions.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 

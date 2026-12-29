@@ -29,4 +29,10 @@ button,.button{display:inline-block;padding:8px 14px;border:1px solid #87949a;bo
 .sheet{margin:14px 0;max-height:75vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
 .sheet table{border-collapse:collapse;font-size:13px;min-width:1000px;width:100%}.sheet th,.sheet td{padding:8px 10px;border:1px solid var(--line);text-align:left;vertical-align:top;white-space:pre-line;overflow-wrap:break-word}
 .sheet th{position:sticky;top:0;background:#e9eeec}.sheet .decision{font-weight:600;white-space:nowrap}.sheet .page_text,.sheet .reason,.sheet .evidence{min-width:220px}.sheet .name,.sheet .subject{min-width:150px}.sheet .body{min-width:340px}.sheet .evidence{color:inherit;font-size:inherit}.sheet th:first-child,.sheet .id{position:sticky;left:0;background:#e9eeec;color:inherit;font-size:inherit}.sheet th:first-child{z-index:1}
-.how{padding:14px 20px;margin:20px 0 48px}.how summary{font-weight:700;cursor:pointer}.how li{margin:8px 0}
+h3{font-size:16px;margin:0}
+.ways{margin:12px 0}.way{border:1px solid var(--line);border-radius:8px;padding:14px 16px}.way p{margin:4px 0 12px;font-size:14px;color:var(--soft)}
+.find{display:flex;gap:8px}.find input{margin:0;min-width:0}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+form h2+.grid{margin-top:12px}
+.how{padding:20px 24px;margin:20px 0 48px}.how h2{font-size:22px}.how h3{margin-top:24px}.how>p,.how li,.how dd{max-width:70ch}.how>p{margin:6px 0}.how li{margin:6px 0}
+.how dl{display:grid;grid-template-columns:140px 1fr;gap:10px 16px}.how dt{font-weight:700}.how dd{margin:0}.how .go{color:var(--go)}.how .wait{color:var(--wait)}.how .no{color:var(--no)}
+@media(max-width:560px){.how dl{grid-template-columns:1fr;gap:2px}.how dd{margin-bottom:10px}}

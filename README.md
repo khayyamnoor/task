@@ -21,10 +21,11 @@ The finished answers for the 20 sample listings are in [results/sample-results.c
 
 ## Trying it
 
-The page opens with the 20 samples already sorted. Contact, Check first, Do not contact and CSV file are separate tabs, and the last one previews the download. Two more buttons on the Listings tab show it at size:
+The page opens with the 20 samples already sorted. Contact, Check first, Do not contact and CSV file are separate tabs, and CSV file previews the download. How it works explains the steps in plain words. The Listings tab has more to try:
 
+- **Use your own file** takes a CSV of your own, including 500 rows or more.
 - **500 test rows** copies the made-up samples 25 times with new names and emails: 125 contact, 75 check first, 300 do not contact.
-- **500 real businesses** fetches independent Sydney businesses with a listed phone number, live from [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors, ODbL). OpenStreetMap has no staff numbers and its emails are unchecked, so these start in "Check first". Fill in `staff` and set `email_checked` to yes once a person has confirmed them.
+- **Find businesses for me** takes keywords, such as "plumber, dentist", and fetches up to 500 independent Sydney businesses with a listed phone number, live from [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors, ODbL). OpenStreetMap has no staff numbers and its emails are unchecked, so these start in "Check first". Fill in `staff` and set `email_checked` to yes once a person has confirmed them.
 
 ## Visiting websites
 

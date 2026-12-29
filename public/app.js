@@ -18,6 +18,7 @@ const PAGES = {
   "check-first": { tab: "Check first", decision: "Check first", note: "A person needs to confirm something before anyone is contacted." },
   "do-not-contact": { tab: "Do not contact", decision: "Do not contact", note: "Leave these alone. Each one shows the rule that ruled it out." },
   csv: { tab: "CSV file", note: "Your original columns, then the decision, reason, evidence, subject and body. Scroll sideways to see them all." },
+  how: { tab: "How it works" },
 };
 const LISTS = ["suppression", "contacted", "clients"];
 let startPage = Object.hasOwn(PAGES, location.hash.slice(1)) ? location.hash.slice(1) : null; // keeps a shared tab link working
@@ -46,17 +47,18 @@ function load(listings, lists) {
 const sortNow = () => $("form").requestSubmit();
 $("sample").onclick = () => load(samples, sampleLists) && sortNow();
 $("test500").onclick = () => { const t = make500(samples, sampleLists.today); if (load(t.listings, t.lists)) sortNow(); };
+$("keywords").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("osm").click(); } };
 $("osm").onclick = async () => {
   $("osm").disabled = true; say("Finding businesses on OpenStreetMap...");
   try {
-    const found = await fetchBusinesses(500); load(found);
+    const found = await fetchBusinesses($("keywords").value, 500); load(found);
     // Demo lists are cleared; the person's own lists always stay and are applied.
     if (!ownLists()) for (const k of LISTS) $(k).value = "";
-    $("today").value = localToday(); say(`Loaded ${found.length} real businesses. ${found.filter((l) => l.website).length} have a website, ${found.filter((l) => l.email).length} have an email. Now choose Sort the leads.`);
+    $("today").value = localToday(); say(`Found ${found.length} businesses: ${found.filter((l) => l.website).length} with a website, ${found.filter((l) => l.email).length} with an email. Now click Sort the leads.`);
   } catch (e) { say(e.message, true); }
   $("osm").disabled = false;
 };
-$("file").onchange = async (e) => { const f = e.target.files[0]; if (f) $("listings").value = await f.text(); e.target.value = ""; };
+$("file").onchange = async (e) => { const f = e.target.files[0]; if (f) { $("listings").value = await f.text(); $("today").value = localToday(); results = []; render(); say(`${f.name} is loaded. Check the lists below, then click Sort the leads.`); } e.target.value = ""; };
 
 function say(text, error) { $("status").textContent = text; $("status").className = error ? "error" : ""; }
 
@@ -129,13 +131,13 @@ $("form").onsubmit = async (e) => {
 };
 
 const count = (d) => results.filter((r) => r.decision === d).length;
-const page = () => { const h = location.hash.slice(1); return results.length && Object.hasOwn(PAGES, h) ? h : "listings"; };
+const page = () => { const h = location.hash.slice(1); return h === "how" || (results.length && Object.hasOwn(PAGES, h)) ? h : "listings"; };
 function render() {
   const now = page(), { tab, decision, note } = PAGES[now];
-  $("tabs").replaceChildren(...Object.entries(PAGES).filter(([k]) => k === "listings" || results.length).map(([k, p]) => {
+  $("tabs").replaceChildren(...Object.entries(PAGES).filter(([k]) => k === "listings" || k === "how" || results.length).map(([k, p]) => {
     const a = el("a", p.decision ? `${p.tab} (${count(p.decision)})` : p.tab); a.href = `#${k}`; if (k === now) a.setAttribute("aria-current", "page"); return a;
   }));
-  $("form").hidden = now !== "listings"; $("results").hidden = now === "listings";
+  $("form").hidden = now !== "listings"; $("how").hidden = now !== "how"; $("results").hidden = now === "listings" || now === "how";
   $("rows").hidden = !decision; $("preview").hidden = now !== "csv";
   $("pageTitle").textContent = tab; $("pageNote").textContent = note ?? "";
   $("download").textContent = `Download CSV (all ${results.length} rows)`;

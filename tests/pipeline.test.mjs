@@ -8,7 +8,7 @@ import { buildEmail, checkDraft } from "../public/lib/email.js";
 import { readPage, writeDraft } from "../public/lib/basic.js";
 import { isPublicIp, checkUrl, robotsAllows, toText, findLinks } from "../server/website.js";
 import { make500 } from "../public/sample/make500.js";
-import { toListings } from "../public/lib/osm.js";
+import { toListings, parseKeywords, buildQuery } from "../public/lib/osm.js";
 import sample from "../public/sample/lists.js";
 
 const csv = readFileSync(new URL("../public/sample/listings.csv", import.meta.url), "utf8");
@@ -102,6 +102,12 @@ test("OpenStreetMap rows are never marked contact without a person's check", () 
   const ls = toListings([{ type: "node", id: 1, tags: { name: "A", craft: "plumber", phone: "1" } }, { type: "way", id: 2, tags: { name: "B, Co", shop: "car_repair", "contact:email": "b@b.example", website: "b.example", "addr:suburb": "Bondi" } }], 500);
   assert.deepEqual([ls[0].id, ls[0].email, ls[0].trade], ["OSM-w2", "b@b.example", "car repair"]);
   assert.ok(run(ls).every((r) => r.decision === "Check first"));
+});
+test("keywords become a safe OpenStreetMap search", () => {
+  assert.deepEqual(parseKeywords("Plumbers, dentist ,, plumbers"), ["plumbers", "dentist"]);
+  assert.match(buildQuery(["plumbers", "air conditioning"]), /\(plumb\|hvac\|air\[ _\]condition\)/);
+  for (const bad of ["ab", Array.from({ length: 11 }, (_, i) => `word${i}`).join(",")]) assert.throws(() => parseKeywords(bad));
+  assert.ok(!/["\\\]\[(){}.*|^$~]/.test(parseKeywords('plumb"][name~".*"](x)|^$\\').join("")));
 });
 test("the brief's own table, with a type heading, reads correctly", () => {
   const p = parseListings([COLUMNS.map((c) => (c === "trade" ? "type" : c)).join("\t"), ...listings.map((l) => COLUMNS.map((c) => l[c]).join("\t"))].join("\n"));

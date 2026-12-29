@@ -7,12 +7,14 @@ const CONFIG = {
   // true: the day 2 and day 5 emails go after 2 and 5 MINUTES. false: real days.
   TEST_MODE: true,
   OWNER_EMAIL: '', // blank = the Google account that runs this script
+  INTERESTED_EMAIL: '', // who is told when a customer says yes. blank = the owner
 };
 
 const HEADERS = ['Lead ID', 'Created', 'Name', 'Mobile', 'Email', 'What they need', 'Status', 'Emails sent', 'Last email', 'Next email due',
   'Enquiries', 'Last enquiry', 'Why it stopped', 'Owner alerted', 'Problem', 'Thread IDs', 'Message IDs', 'Stop code'];
 const LOG_HEADERS = ['Time', 'Lead ID', 'Name', 'Mobile', 'Email', 'What they need', 'New or repeat'];
-const FOLLOWING = 'Following up';
+const FOLLOWING = 'Following up', DO_NOT_CONTACT = 'Do not contact', INTERESTED = 'Interested';
+const ORDER = [DO_NOT_CONTACT, INTERESTED, 'Replied', 'Email failed', 'Finished', FOLLOWING]; // a reply can only move a lead towards the front
 // Times are kept as text in the script's time zone. Real date cells shifted by hours when Sheets saved and reloaded them.
 const TIME_FORMAT = 'yyyy-MM-dd HH:mm:ss';
 const TIME_COLUMNS = ['Created', 'Last email', 'Next email due', 'Last enquiry', 'Owner alerted'];
@@ -114,9 +116,9 @@ function alert_(lead, v, repeat) {
 function emailText_(lead, n) {
   const first = String(lead.Name).split(' ')[0].replace(/[^\p{L}'-]/gu, '').slice(0, 30) || 'there';
   return [
-    { subject: 'We got your enquiry', body: 'Hi ' + first + ',\n\nThanks for getting in touch with ' + CONFIG.BUSINESS + '. Your enquiry has come through, and we will call you on ' + lead.Mobile + '.\n\nIf you want to add anything, or there is a good time to call, just reply to this email.' },
-    { subject: 'Do you still need a plumber?', body: 'Hi ' + first + ',\n\nJust checking in on your enquiry. Do you still need a hand?\n\nReply with a good time to call and we will take it from there.' },
-    { subject: 'Last check on your enquiry', body: 'Hi ' + first + ',\n\nThis is our last email about your enquiry. If you still need a plumber, reply here and we will sort out a time.\n\nIf it is already fixed, there is nothing you need to do.' },
+    { subject: 'We got your enquiry', body: 'Hi ' + first + ',\n\nThanks for getting in touch with ' + CONFIG.BUSINESS + '. Your enquiry has come through, and we will call you on ' + lead.Mobile + '.\n\nWant to go ahead? Reply YES, or tell us a good time to call.' },
+    { subject: 'Do you still need a plumber?', body: 'Hi ' + first + ',\n\nJust checking in on your enquiry. Do you still need a hand?\n\nReply YES, or tell us a good time to call, and we will take it from there.' },
+    { subject: 'Last check on your enquiry', body: 'Hi ' + first + ',\n\nThis is our last email about your enquiry. If you still need a plumber, reply YES and we will sort out a time.\n\nIf it is already fixed, there is nothing you need to do.' },
   ][n];
 }
 
@@ -139,15 +141,27 @@ function sendNext_(lead) {
 
 // ---------- The regular check ----------
 
+/** Late replies still count, so people we have stopped emailing are watched for 30 more days (3 hours in test mode), once an hour. */
+function watched_(lead) {
+  if (lead.Status === FOLLOWING) return true;
+  if (ORDER.indexOf(lead.Status) < 1 || !lead['Last email']) return false;
+  const age = Date.now() - new Date(lead['Last email']).getTime();
+  return CONFIG.TEST_MODE ? age < 3 * 60 * 60 * 1000 : age < 30 * unit_() && new Date().getMinutes() < 10;
+}
+
 function tick() {
-  leads_().filter((l) => l.Status === FOLLOWING).forEach(({ 'Lead ID': id }) => locked_(() => {
+  leads_().filter(watched_).forEach(({ 'Lead ID': id }) => locked_(() => {
     const lead = leads_().find((l) => l['Lead ID'] === id); // read again: it may have changed
-    if (!lead || lead.Status !== FOLLOWING) return;
+    if (!lead || !watched_(lead)) return;
     attempt_(lead, () => {
       if (!lead['Owner alerted']) { alert_(lead, { name: lead.Name, mobile: lead.Mobile, email: lead.Email, need: lead['What they need'] }, false); lead['Owner alerted'] = new Date(); save_(lead); }
       const reply = findReply_(lead); // always looked for right before sending
-      if (reply) { stop_(lead, reply.status, reply.why); save_(lead); return; }
-      if (new Date(lead['Next email due']).getTime() <= Date.now()) sendNext_(lead);
+      if (reply && ORDER.indexOf(reply.status) < ORDER.indexOf(lead.Status)) {
+        // Told first, then marked: if that email fails, the next check tries again.
+        if (reply.status === INTERESTED) { handOver_(lead, reply.text); reply.why += ', sent to ' + interested_(); }
+        stop_(lead, reply.status, reply.why); save_(lead); return;
+      }
+      if (lead.Status === FOLLOWING && new Date(lead['Next email due']).getTime() <= Date.now()) sendNext_(lead);
     });
   }));
 }
@@ -163,14 +177,33 @@ function findReply_(lead) {
       messages = messages.concat(t.getMessages().filter((m) => m.getFrom().toLowerCase().indexOf(String(lead.Email).toLowerCase()) >= 0 && m.getDate().getTime() >= since * 1000));
     });
   }
+  const found = [];
   for (const m of messages) {
     if (ours.indexOf(m.getId()) >= 0 || m.isDraft()) continue;
-    if (/mailer-daemon|postmaster/i.test(m.getFrom())) return { status: 'Email failed', why: 'Their email address did not accept our email' };
+    if (/mailer-daemon|postmaster/i.test(m.getFrom())) { found.push({ status: 'Email failed', why: 'Their email address did not accept our email' }); continue; }
     if (/^auto-/i.test(m.getHeader('Auto-Submitted') || '')) continue; // out-of-office message, not a person
-    const first = (m.getPlainBody() || '').trim().split('\n')[0].trim();
-    return /^(please )?(stop|unsubscribe|opt out)\b/i.test(first) ? { status: 'Opted out', why: 'Replied STOP' } : { status: 'Replied', why: 'They replied' };
+    found.push(readReply_(m.getPlainBody()));
   }
-  return null;
+  // If there are several, a STOP always wins.
+  return ORDER.map((s) => found.find((f) => f.status === s)).find(Boolean) || null;
+}
+
+/** Sorts a reply by its wording. Anything unclear is just "Replied", for a person to read. */
+function readReply_(body) {
+  const lines = String(body || '').replace(/\u2019/g, "'").trim().split(/\r?\n/).map((l) => l.trim());
+  const end = lines.findIndex((l) => /^(>|--|__|From:|On\b.*(\d{4}|<|wrote:))/.test(l)); // our own email, quoted underneath
+  const text = (end < 0 ? lines : lines.slice(0, end)).join('\n').trim().slice(0, 500);
+  if (/^(please )?(stop(?! (by|in|over|past)\b)|unsubscribe|opt out)\b/i.test(text) || /\b(don't|do not|stop) (contact|email|messag)(e|ing)? me( again| any ?more)?[.!]*$/im.test(text)) return { status: DO_NOT_CONTACT, why: 'Replied STOP', text: text };
+  const no = /\b(no thanks|no thank you|no longer|not (\w+ ){0,2}(interested|need|want)|already (\w+ )?(fixed|sorted|done|found|got|booked)|changed my mind)\b|(n't|do not) (\w+ ){0,2}(interested|need|want|call)\b/i;
+  if (/\b(yes|yep|yeah|interested|call me|go ahead|still need)\b/i.test(text) && !no.test(text)) return { status: INTERESTED, why: 'They said yes', text: text };
+  return { status: 'Replied', why: 'They replied', text: text };
+}
+
+function interested_() { return CONFIG.INTERESTED_EMAIL || owner_(); }
+function handOver_(lead, text) {
+  GmailApp.sendEmail(interested_(), 'Interested, please call: ' + lead.Name,
+    lead.Name + ' said yes. The automatic emails have stopped, so please get in touch.\n\nMobile: ' + lead.Mobile + '\nEmail: ' + lead.Email +
+    '\n\nWhat they need:\n' + lead['What they need'] + '\n\nTheir reply:\n' + text, { name: CONFIG.BUSINESS + ' leads', replyTo: lead.Email });
 }
 
 /** Called by the button on the stop page. Opening the link alone does nothing, because mail scanners open links. */
@@ -178,7 +211,7 @@ function optOut(code) {
   return locked_(() => {
     const lead = code && leads_().find((l) => l['Stop code'] === String(code));
     if (!lead) return false;
-    if (lead.Status !== 'Opted out') { stop_(lead, 'Opted out', 'Used the stop link'); save_(lead); }
+    if (lead.Status !== DO_NOT_CONTACT) { stop_(lead, DO_NOT_CONTACT, 'Used the stop link'); save_(lead); }
     return true;
   });
 }

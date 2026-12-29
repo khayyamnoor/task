@@ -23,12 +23,12 @@ function world({ testMode = true } = {}) {
     Utilities: { formatDate: (d) => d.toISOString().slice(0, 19).replace("T", " "), parseDate: (s) => new Clock(`${s.replace(" ", "T")}Z`), getUuid: () => `uuid-${String(++n).padStart(6, "0")}` },
     ContentService: { MimeType: { JSON: 1 }, createTextOutput: (t) => ({ t, setMimeType() { return this; } }) },
     GmailApp: { sendEmail: (...a) => { mail(...a); }, createDraft: (...a) => ({ send: () => mail(...a) }), getThreadById: (id) => threads[id], search: (q) => { const who = q.match(/from:"(.+?)"/)[1]; return Object.values(threads).filter((t) => t.list.some((m) => m.getFrom().includes(who))); } } });
-  vm.runInContext(code.replace("TEST_MODE: true", `TEST_MODE: ${testMode}`), ctx);
+  vm.runInContext(code.replace("TEST_MODE: true", `TEST_MODE: ${testMode}`).replace("INTERESTED_EMAIL: ''", "INTERESTED_EMAIL: 'team@me.example'"), ctx);
   ctx.setup();
   const w = { ctx, sheets, triggers, sent, msg, props,
     form: (o = {}) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ name: "Sam Lee", mobile: "0400 111 222", email: "Sam@x.example", need: "Blocked drain", ...o }) } }).t),
     run: (minutes, step = 1) => { for (let i = 0; i < minutes; i += step) { now += step * MIN; ctx.tick(); } },
-    leads: () => ctx.leads_(), person: () => sent.filter((s) => s.to !== "owner@me.example"), alerts: () => sent.filter((s) => s.to === "owner@me.example"), fail: (v) => { failMail = v; } };
+    leads: () => ctx.leads_(), person: () => sent.filter((s) => !s.to.endsWith("@me.example")), team: () => sent.filter((s) => s.to === "team@me.example"), alerts: () => sent.filter((s) => s.to === "owner@me.example"), fail: (v) => { failMail = v; } };
   return w;
 }
 
@@ -45,16 +45,40 @@ test("live mode really waits 2 and 5 days, checking every 10 minutes", () => {
 });
 test("a reply stops the emails, in the same conversation or a new one", () => {
   for (const same of [true, false]) {
-    const w = world(); w.form(); w.run(1); w.msg("Sam <sam@x.example>", "Yes please, call after 3", same ? w.person()[0].thread : "new"); w.run(10);
+    const w = world(); w.form(); w.run(1); w.msg("Sam <sam@x.example>", "What time suits you?", same ? w.person()[0].thread : "new"); w.run(10);
     assert.equal(w.person().length, 1); assert.equal(w.leads()[0].Status, "Replied");
   }
 });
 test("replying STOP or using the stop button opts out; opening the link does not", () => {
   const a = world(); a.form(); a.msg("sam@x.example", "STOP\n> old text", a.person()[0].thread); a.run(10);
-  assert.equal(a.leads()[0].Status, "Opted out"); assert.equal(a.person().length, 1);
+  assert.equal(a.leads()[0].Status, "Do not contact"); assert.equal(a.person().length, 1);
   const b = world(); b.form(); const c = b.leads()[0]["Stop code"];
   assert.equal(b.leads()[0].Status, "Following up"); assert.equal(b.ctx.optOut("wrong"), false); assert.equal(b.ctx.optOut(c), true);
-  b.run(10); assert.equal(b.person().length, 1); assert.equal(b.leads()[0].Status, "Opted out");
+  b.run(10); assert.equal(b.person().length, 1); assert.equal(b.leads()[0].Status, "Do not contact");
+});
+test("a yes is passed on once, with their details, and stops the emails", () => {
+  const w = world(); w.form(); w.msg("sam@x.example", "Yes, call me at 3\n\nOn Tue, 29 Dec 2026 Harbour City Plumbing wrote:\n> Reply STOP", w.person()[0].thread);
+  w.fail(true); w.run(1); assert.equal(w.leads()[0].Status, "Following up"); w.fail(false); w.run(10);
+  assert.equal(w.leads()[0].Status, "Interested"); assert.equal(w.person().length, 1); assert.equal(w.team().length, 1);
+  assert.match(w.team()[0].body, /0400111222[^]*Blocked drain[^]*call me at 3/); assert.ok(!w.team()[0].body.includes("Reply STOP"));
+  const s = world(); s.form(); for (const t of ["Yes please", "STOP"]) s.msg("sam@x.example", t, s.person()[0].thread); s.run(5);
+  assert.equal(s.leads()[0].Status, "Do not contact"); assert.equal(s.team().length, 0);
+});
+test("late replies still count, and nothing is sent or passed on twice", () => {
+  for (const testMode of [true, false]) {
+    const day = testMode ? 1 : 1440, step = testMode ? 1 : 10, w = world({ testMode }), say = (t) => w.msg("sam@x.example", t, w.person()[0].thread);
+    w.form(); w.run(7 * day, step); assert.equal(w.leads()[0].Status, "Finished");
+    say("How much is it?"); w.run(day * 2, step); assert.equal(w.leads()[0].Status, "Replied");
+    say("OK yes"); w.run(day * 2, step); assert.equal(w.leads()[0].Status, "Interested"); assert.equal(w.team().length, 1);
+    say("STOP"); w.run(day * 2, step); assert.equal(w.leads()[0].Status, "Do not contact");
+    assert.equal(w.person().length, 3); assert.equal(w.team().length, 1);
+  }
+});
+test("replies are sorted by their wording, and unclear ones are left for a person", () => {
+  const w = world(), is = (status, list) => list.forEach((t) => assert.equal(w.ctx.readReply_(t).status, status, t));
+  is("Interested", ["YES", "yes", "Hi,\nI'm interested", "Yes, the tap is not working", "Please call me tomorrow", "I still need a plumber", "Yes, stop by at 3", "Yes but don't email me, call me"]);
+  is("Do not contact", ["STOP", "stop.", "Please stop", "Unsubscribe", "Don\u2019t email me again", "Do not contact me"]);
+  is("Replied", ["Not interested", "I'm not really interested", "No thanks", "I don't need it", "Already fixed, thanks", "How much is it?", "Stop by at 3", "", "Thanks\n\nOn Tue, 29 Dec 2026 at 3 pm, Harbour City\n<a@b.example> wrote:\n> Reply YES"]);
 });
 test("a second enquiry makes no second lead and does not restart anything", () => {
   for (const change of [{ need: "Also a tap" }, { email: "other@x.example" }, { mobile: "+61 400 111 222", email: "SAM@X.example" }]) {

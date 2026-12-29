@@ -10,7 +10,7 @@ import sampleDrafts from "./sample/drafts.js";
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 const SAVED = ["suppression", "contacted", "clients", "s_name", "s_company", "s_email", "s_phone"];
-let results = [], filter = "All", samples = [];
+let results = [], filter = "All", samples = [], preview = false;
 const LISTS = ["suppression", "contacted", "clients"];
 let demoLists = sampleLists; // lists put there by a demo button, so safe to replace
 
@@ -122,8 +122,23 @@ function render() {
   $("filters").replaceChildren(...["All", "Contact", "Check first", "Do not contact"].map((d) => {
     const b = el("button", `${d} (${count(d)})`); b.type = "button"; b.setAttribute("aria-pressed", d === filter); b.onclick = () => { filter = d; render(); }; return b;
   }));
-  $("rows").replaceChildren(...results.filter((r) => filter === "All" || r.decision === filter).map(card));
+  const shown = (r) => filter === "All" || r.decision === filter;
+  $("rows").hidden = preview; $("preview").hidden = !preview;
+  $("view").textContent = preview ? "Back to list" : "Preview CSV"; $("view").setAttribute("aria-pressed", preview);
+  $("download").textContent = `Download CSV (${results.length} rows)`;
+  $("rows").replaceChildren(...(preview ? [] : results.filter(shown).map(card)));
+  $("preview").replaceChildren(...(preview ? [sheet(fileRows().filter(shown))] : []));
 }
+
+// The rows exactly as they go into the file. The preview and the download both use this.
+const fileRows = () => results.map((r) => ({ ...r, reason: r.problems?.length ? `${r.reason} Email needs writing by hand.` : r.reason }));
+function sheet(rows) {
+  const t = el("table"), head = el("tr"), body = el("tbody"), top = el("thead");
+  head.append(...RESULT_COLUMNS.map((c) => { const h = el("th", c); h.scope = "col"; return h; })); top.append(head);
+  body.append(...rows.map((r) => { const tr = el("tr"); tr.append(...RESULT_COLUMNS.map((c) => el("td", r[c]))); return tr; }));
+  t.append(top, body); return t;
+}
+$("view").onclick = () => { preview = !preview; render(); };
 
 function card(r) {
   const c = el("article", "", `row ${r.decision.split(" ")[0]}`), top = el("div", "", "top");
@@ -148,8 +163,7 @@ function card(r) {
 }
 
 $("download").onclick = () => {
-  const rows = results.map((r) => ({ ...r, reason: r.problems?.length ? `${r.reason} Email needs writing by hand.` : r.reason }));
-  const a = el("a"); a.href = URL.createObjectURL(new Blob([toCsv(rows, RESULT_COLUMNS)], { type: "text/csv" }));
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([toCsv(fileRows(), RESULT_COLUMNS)], { type: "text/csv" }));
   a.download = "lead-decisions.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 

@@ -36,9 +36,10 @@
 </form>
 <p id="status" role="status"></p>
 <section id="results" hidden>
-  <div class="bar"><div id="filters" role="group" aria-label="Filter by decision"></div><button type="button" id="download">Download CSV</button></div>
+  <div class="bar"><div id="filters" role="group" aria-label="Filter by decision"></div><span><button type="button" id="view" aria-pressed="false">Preview CSV</button> <button type="button" id="download" class="primary small">Download CSV</button></span></div>
   <p id="notice" class="notice" hidden></p>
   <div id="rows"></div>
+  <div id="preview" class="sheet" tabindex="0" role="region" aria-label="CSV preview" hidden></div>
 </section>
 <details class="how"><summary>How each decision is made</summary>
   <ol>

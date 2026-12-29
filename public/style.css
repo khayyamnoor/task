@@ -24,4 +24,8 @@ button,.button{display:inline-block;padding:8px 14px;border:1px solid #87949a;bo
 .row p{margin:4px 0}.evidence{color:var(--soft);font-size:14px;overflow-wrap:anywhere}.warn{color:var(--wait);font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .mail{margin-top:12px;border-top:1px solid var(--line);padding-top:12px;max-width:640px}.mail dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0 0 10px;font-size:14px}.mail dt{color:var(--soft)}.mail dd{margin:0;overflow-wrap:anywhere}
 .preview{border:1px solid var(--line);border-radius:6px;padding:4px 18px 14px;margin-bottom:10px}
+.primary.small{padding:8px 14px;font-size:14px}
+.sheet{margin:14px 0;max-height:75vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+.sheet table{border-collapse:collapse;font-size:13px;min-width:1000px;width:100%}.sheet th,.sheet td{padding:8px 10px;border:1px solid var(--line);text-align:left;vertical-align:top;white-space:pre-line;overflow-wrap:break-word}
+.sheet th{position:sticky;top:0;background:#e9eeec}.sheet td:nth-child(2){font-weight:600;white-space:nowrap}.sheet td:last-child{min-width:340px}
 .how{padding:14px 20px;margin:20px 0 48px}.how summary{font-weight:700;cursor:pointer}.how li{margin:8px 0}

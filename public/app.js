@@ -10,8 +10,17 @@ import sampleDrafts from "./sample/drafts.js";
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 const SAVED = ["suppression", "contacted", "clients", "s_name", "s_company", "s_email", "s_phone"];
-let results = [], filter = "All", samples = [], preview = false;
+let results = [], samples = [];
+// Each tab is its own page with its own link, such as #contact.
+const PAGES = {
+  listings: { tab: "Listings" },
+  contact: { tab: "Contact", decision: "Contact", note: "Good to contact. Read each email before you send it." },
+  "check-first": { tab: "Check first", decision: "Check first", note: "A person needs to confirm something before anyone is contacted." },
+  "do-not-contact": { tab: "Do not contact", decision: "Do not contact", note: "Leave these alone. Each one shows the rule that ruled it out." },
+  csv: { tab: "CSV file", note: "Every listing, exactly as it appears in the download." },
+};
 const LISTS = ["suppression", "contacted", "clients"];
+let startPage = Object.hasOwn(PAGES, location.hash.slice(1)) ? location.hash.slice(1) : null; // keeps a shared tab link working
 let demoLists = sampleLists; // lists put there by a demo button, so safe to replace
 
 const localToday = () => { const n = new Date(); return new Date(n - n.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -31,7 +40,7 @@ function load(listings, lists) {
     if (ownLists() && !confirm("This replaces your suppression, contacted and client lists with demo ones. Continue?")) return false;
     demoLists = lists; for (const [k, v] of Object.entries(lists)) $(k).value = v;
   }
-  $("listings").value = toCsv(listings, [...COLUMNS, "website"]).slice(1); $("results").hidden = true;
+  $("listings").value = toCsv(listings, [...COLUMNS, "website"]).slice(1); results = []; render();
   return true;
 }
 const sortNow = () => $("form").requestSubmit();
@@ -71,7 +80,7 @@ async function ask(path, listings, size, label, toBody) {
 }
 
 $("form").onsubmit = async (e) => {
-  e.preventDefault(); $("go").disabled = true; $("results").hidden = true;
+  e.preventDefault(); $("go").disabled = true;
   try {
     const { listings, skipped } = parseListings($("listings").value);
     const lists = parseLists({ suppression: $("suppression").value, contacted: $("contacted").value, clients: $("clients").value });
@@ -112,23 +121,29 @@ $("form").onsubmit = async (e) => {
     if (!sender.email) notes.push("Add your reply email to put the Stop button in the emails.");
     if (skipped.length) notes.push(`${skipped.length} line(s) were skipped because they do not have all the columns. First: "${skipped[0]}"`);
     $("notice").textContent = notes.join(" "); $("notice").hidden = !notes.length;
-    filter = "All"; $("results").hidden = false; render(); say(`Done. ${listings.length} listings sorted.`);
-  } catch (err) { say(err.message, true); }
+    say(`Done. ${listings.length} listings sorted.`);
+    openPage(startPage ?? (chosen.length ? "contact" : "check-first")); startPage = null;
+  } catch (err) { results = []; render(); say(err.message, true); }
   $("go").disabled = false;
 };
 
+const count = (d) => results.filter((r) => r.decision === d).length;
+const page = () => { const h = location.hash.slice(1); return results.length && Object.hasOwn(PAGES, h) ? h : "listings"; };
 function render() {
-  const count = (d) => results.filter((r) => d === "All" || r.decision === d).length;
-  $("filters").replaceChildren(...["All", "Contact", "Check first", "Do not contact"].map((d) => {
-    const b = el("button", `${d} (${count(d)})`); b.type = "button"; b.setAttribute("aria-pressed", d === filter); b.onclick = () => { filter = d; render(); }; return b;
+  const now = page(), { tab, decision, note } = PAGES[now];
+  $("tabs").replaceChildren(...Object.entries(PAGES).filter(([k]) => k === "listings" || results.length).map(([k, p]) => {
+    const a = el("a", p.decision ? `${p.tab} (${count(p.decision)})` : p.tab); a.href = `#${k}`; if (k === now) a.setAttribute("aria-current", "page"); return a;
   }));
-  const shown = (r) => filter === "All" || r.decision === filter;
-  $("rows").hidden = preview; $("preview").hidden = !preview;
-  $("view").textContent = preview ? "Back to list" : "Preview CSV"; $("view").setAttribute("aria-pressed", preview);
-  $("download").textContent = `Download CSV (${results.length} rows)`;
-  $("rows").replaceChildren(...(preview ? [] : results.filter(shown).map(card)));
-  $("preview").replaceChildren(...(preview ? [sheet(fileRows().filter(shown))] : []));
+  $("form").hidden = now !== "listings"; $("results").hidden = now === "listings";
+  $("rows").hidden = !decision; $("preview").hidden = now !== "csv";
+  $("pageTitle").textContent = tab; $("pageNote").textContent = note ?? "";
+  $("download").textContent = `Download CSV (all ${results.length} rows)`;
+  const group = results.filter((r) => r.decision === decision);
+  $("rows").replaceChildren(...(decision && !group.length ? [el("p", "No listings in this group.")] : group.map(card)));
+  $("preview").replaceChildren(...(now === "csv" ? [sheet(fileRows())] : []));
 }
+addEventListener("hashchange", () => { render(); scrollTo(0, 0); });
+function openPage(name) { if (location.hash === `#${name}`) render(); else location.hash = name; }
 
 // The rows exactly as they go into the file. The preview and the download both use this.
 const fileRows = () => results.map((r) => ({ ...r, reason: r.problems?.length ? `${r.reason} Email needs writing by hand.` : r.reason }));
@@ -138,7 +153,6 @@ function sheet(rows) {
   body.append(...rows.map((r) => { const tr = el("tr"); tr.append(...RESULT_COLUMNS.map((c) => el("td", r[c]))); return tr; }));
   t.append(top, body); return t;
 }
-$("view").onclick = () => { preview = !preview; render(); };
 
 function card(r) {
   const c = el("article", "", `row ${r.decision.split(" ")[0]}`), top = el("div", "", "top");
@@ -169,5 +183,6 @@ $("download").onclick = () => {
 
 // First visit: show the 20 samples already sorted. Someone's own saved lists are left alone.
 samples = parseListings(await fetch("/sample/listings.csv").then((r) => r.text())).listings;
-if (!ownLists()) { load(samples, sampleLists); sortNow(); }
+render();
+if (!ownLists()) { load(samples, sampleLists); sortNow(); } else startPage = null;
 await checkServer();

@@ -16,7 +16,8 @@ button,.button{display:inline-block;padding:8px 14px;border:1px solid #87949a;bo
 .tick{display:flex;gap:8px;align-items:center;padding-bottom:10px}.tick input{width:18px;height:18px;margin:0}
 .run{justify-content:flex-start;align-items:flex-end}.run .primary{margin-left:auto}
 #status{min-height:24px}#status.error{color:var(--no);font-weight:600}
-#filters{display:flex;flex-wrap:wrap;gap:8px}#filters [aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+#tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--line);margin-bottom:8px}#tabs a{padding:10px 16px;color:var(--soft);font-weight:600;text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-2px}#tabs a:hover{color:var(--ink)}#tabs [aria-current]{color:var(--go);border-color:var(--go)}
+#results h2{font-size:22px}
 .notice{background:#fff5dc;border:1px solid #e5cd8b;border-radius:6px;padding:10px 14px}
 #rows{display:grid;gap:10px;margin:14px 0}.row{padding:14px 18px}
 .top{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}.top b{font-size:17px}.id{color:var(--soft);font-size:14px}

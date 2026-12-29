@@ -10,9 +10,10 @@ const CONFIG = {
   INTERESTED_EMAIL: '', // who is told when a customer says yes. blank = the owner
 };
 
-const HEADERS = ['Lead ID', 'Created', 'Name', 'Mobile', 'Email', 'What they need', 'Status', 'Emails sent', 'Last email', 'Next email due',
+const HEADERS = ['Lead ID', 'Created', 'Name', 'Mobile', 'Email', 'What they need', 'Status', 'Email 1', 'Email 2', 'Email 3', 'Interested', 'Do not contact', 'Last email', 'Next email due',
   'Enquiries', 'Last enquiry', 'Why it stopped', 'Owner alerted', 'Problem', 'Thread IDs', 'Message IDs', 'Stop code'];
 const LOG_HEADERS = ['Time', 'Lead ID', 'Name', 'Mobile', 'Email', 'What they need', 'New or repeat'];
+const EMAILS = ['Email 1', 'Email 2', 'Email 3'], WAITING = 'Waiting'; // each turns to "Done" and the time once sent
 const FOLLOWING = 'Following up', DO_NOT_CONTACT = 'Do not contact', INTERESTED = 'Interested';
 const ORDER = [DO_NOT_CONTACT, INTERESTED, 'Replied', 'Email failed', 'Finished', FOLLOWING]; // a reply can only move a lead towards the front
 // Times are kept as text in the script's time zone. Real date cells shifted by hours when Sheets saved and reloaded them.
@@ -35,10 +36,30 @@ function setup() {
   PropertiesService.getScriptProperties().setProperty('SHEET_ID', book.getId());
   [['Leads', HEADERS], ['Enquiries', LOG_HEADERS]].forEach(([name, headers]) => {
     const s = book.getSheetByName(name) || book.insertSheet(name);
-    if (s.getLastRow() === 0) { s.appendRow(headers); s.setFrozenRows(1); }
+    if (s.getLastRow() === 0) { s.appendRow(headers); s.setFrozenRows(1); if (name === 'Leads') yesNo_(s); }
   });
   ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'tick').forEach((t) => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('tick').timeBased().everyMinutes(CONFIG.TEST_MODE ? 1 : 10).create();
+}
+
+/** Moves a sheet made by an older version of this script to the current columns, keeping every lead. */
+function fixColumns_() {
+  const s = sheet_('Leads'), rows = s.getDataRange().getValues(), old = rows[0];
+  if (HEADERS.every((h, i) => old[i] === h)) return;
+  const moved = rows.slice(1).map((r) => {
+    const l = Object.fromEntries(old.map((h, c) => [h, r[c]]));
+    EMAILS.forEach((h, i) => { if (l[h] === undefined) l[h] = i < Number(l['Emails sent']) ? 'Done' : l.Status === FOLLOWING ? WAITING : 'Stopped'; });
+    if (l.Status === 'Opted out') l.Status = DO_NOT_CONTACT;
+    [INTERESTED, DO_NOT_CONTACT].forEach((h) => { if (l[h] === undefined) l[h] = l.Status === h ? 'Yes' : 'No'; });
+    return HEADERS.map((h) => cell_(l[h] === undefined ? '' : l[h]));
+  });
+  s.getRange(1, 1, moved.length + 1, HEADERS.length).setValues([HEADERS].concat(moved));
+  yesNo_(s);
+  SpreadsheetApp.flush();
+}
+function yesNo_(s) {
+  const rule = SpreadsheetApp.newDataValidation().requireValueInList(['Yes', 'No'], true).build();
+  s.getRange(2, HEADERS.indexOf(INTERESTED) + 1, s.getMaxRows() - 1, 2).setDataValidation(rule); // the two columns sit side by side
 }
 
 // ---------- Web pages ----------
@@ -81,7 +102,7 @@ function submitEnquiry(input) {
       save_(found); attempt_(found, () => alert_(found, v, true));
       return { ok: true };
     }
-    const lead = { 'Lead ID': id, Created: now, Name: v.name, Mobile: v.mobile, Email: v.email, 'What they need': v.need, Status: FOLLOWING, 'Emails sent': 0,
+    const lead = { 'Lead ID': id, Created: now, Name: v.name, Mobile: v.mobile, Email: v.email, 'What they need': v.need, Status: FOLLOWING, 'Email 1': WAITING, 'Email 2': WAITING, 'Email 3': WAITING, 'Interested': 'No', 'Do not contact': 'No',
       'Last email': '', 'Next email due': now, Enquiries: 1, 'Last enquiry': now, 'Why it stopped': '', 'Owner alerted': '', Problem: '', 'Thread IDs': '', 'Message IDs': '', 'Stop code': Utilities.getUuid() };
     save_(lead); // saved before any email, so an email problem never loses a lead
     attempt_(lead, () => { alert_(lead, v, false); lead['Owner alerted'] = new Date(); });
@@ -123,14 +144,16 @@ function emailText_(lead, n) {
 }
 
 function sendNext_(lead) {
-  const n = Number(lead['Emails sent']), mail = emailText_(lead, n), url = PropertiesService.getScriptProperties().getProperty('FORM_URL');
+  const n = EMAILS.findIndex((h) => lead[h] === WAITING);
+  if (n < 0) { stop_(lead, 'Finished', 'No emails left to send'); save_(lead); return; }
+  const mail = emailText_(lead, n), url = PropertiesService.getScriptProperties().getProperty('FORM_URL');
   const link = url ? url + '?stop=' + lead['Stop code'] : '';
   const end = '\n\n' + CONFIG.BUSINESS + '\n\nReply STOP and we won\'t email again';
   const html = '<div style="font:15px/1.5 Arial,sans-serif;color:#222">' + escape_(mail.body + '\n\n' + CONFIG.BUSINESS).replace(/\n/g, '<br>') +
     '<p style="font-size:13px;color:#555">Reply STOP and we won\'t email again' + (link ? ', or <a href="' + escape_(link) + '">stop these emails</a>' : '') + '.</p></div>';
   const sent = GmailApp.createDraft(lead.Email, mail.subject, mail.body + end + (link ? ', or use this link: ' + link : '.'), { htmlBody: html, name: CONFIG.BUSINESS }).send();
   const now = new Date(), waits = waits_();
-  lead['Emails sent'] = n + 1; lead['Last email'] = now; lead.Problem = '';
+  lead[EMAILS[n]] = 'Done ' + Utilities.formatDate(now, Session.getScriptTimeZone(), TIME_FORMAT); lead['Last email'] = now; lead.Problem = '';
   lead['Thread IDs'] = add_(lead['Thread IDs'], sent.getThread().getId()); lead['Message IDs'] = add_(lead['Message IDs'], sent.getId());
   if (n + 1 < waits.length) {
     // Never closer together than planned, even if a check ran late.
@@ -150,11 +173,14 @@ function watched_(lead) {
 }
 
 function tick() {
+  locked_(() => {}); // makes sure the columns are current before reading
   leads_().filter(watched_).forEach(({ 'Lead ID': id }) => locked_(() => {
     const lead = leads_().find((l) => l['Lead ID'] === id); // read again: it may have changed
     if (!lead || !watched_(lead)) return;
     attempt_(lead, () => {
       if (!lead['Owner alerted']) { alert_(lead, { name: lead.Name, mobile: lead.Mobile, email: lead.Email, need: lead['What they need'] }, false); lead['Owner alerted'] = new Date(); save_(lead); }
+      const hand = [DO_NOT_CONTACT, INTERESTED].find((h) => /^yes$/i.test(String(lead[h]).trim()));
+      if (hand && ORDER.indexOf(hand) < ORDER.indexOf(lead.Status)) { stop_(lead, hand, 'Set to Yes in the sheet'); save_(lead); return; }
       const reply = findReply_(lead); // always looked for right before sending
       if (reply && ORDER.indexOf(reply.status) < ORDER.indexOf(lead.Status)) {
         // Told first, then marked: if that email fails, the next check tries again.
@@ -216,7 +242,11 @@ function optOut(code) {
   });
 }
 
-function stop_(lead, status, why) { lead.Status = status; lead['Why it stopped'] = why; lead['Next email due'] = ''; }
+function stop_(lead, status, why) { lead.Status = status; lead['Why it stopped'] = why; lead['Next email due'] = '';
+  EMAILS.forEach((h) => { if (lead[h] === WAITING) lead[h] = 'Stopped'; });
+  if (status === INTERESTED) lead[INTERESTED] = 'Yes';
+  if (status === DO_NOT_CONTACT) { lead[DO_NOT_CONTACT] = 'Yes'; lead[INTERESTED] = 'No'; }
+}
 
 // ---------- Helpers ----------
 
@@ -240,4 +270,4 @@ function cell_(x) {
 function add_(list, id) { const l = String(list).split(',').filter(Boolean); if (l.indexOf(id) < 0) l.push(id); return l.join(','); }
 function escape_(s) { return String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'); }
 function attempt_(lead, fn) { try { fn(); } catch (err) { lead.Problem = String(err.message || err).slice(0, 200); save_(lead); } } // the next check tries again
-function locked_(fn) { const lock = LockService.getScriptLock(); lock.waitLock(25000); try { return fn(); } finally { lock.releaseLock(); } }
+function locked_(fn) { const lock = LockService.getScriptLock(); lock.waitLock(25000); try { fixColumns_(); return fn(); } finally { lock.releaseLock(); } }

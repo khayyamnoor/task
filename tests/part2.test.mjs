@@ -9,14 +9,14 @@ const MIN = 60000, START = Date.parse("2026-12-29T00:00:00Z");
 function world({ testMode = true } = {}) {
   let now = START, n = 0, failMail = false; const sheets = {}, props = {}, triggers = [], sent = [], threads = {}; let locked = false;
   const strip = (v) => (assert.ok(!(v instanceof Date), "a date cell can shift time zones, store text"), typeof v === "string" && v[0] === "'" ? v.slice(1) : v);
-  const sheet = () => { const rows = []; return { rows, getLastRow: () => rows.length, appendRow: (r) => rows.push(r.map(strip)), setFrozenRows() {}, getDataRange: () => ({ getValues: () => rows.map((r) => [...r]) }), getRange: (row) => ({ setValues: ([v]) => { rows[row - 1] = v.map(strip); } }) }; };
+  const sheet = () => { const rows = []; return { rows, getLastRow: () => rows.length, appendRow: (r) => rows.push(r.map(strip)), setFrozenRows() {}, getDataRange: () => ({ getValues: () => rows.map((r) => [...r]) }), getMaxRows: () => 1000, getRange: (row) => ({ setDataValidation() {}, setValues: (vs) => vs.forEach((v, i) => { rows[row - 1 + i] = v.map(strip); }) }) }; };
   const book = { getId: () => "S", getUrl: () => "https://sheet", getSheetByName: (x) => sheets[x], insertSheet: (x) => (sheets[x] = sheet()) };
   const msg = (from, body, thread, headers = {}) => { const id = `m${++n}`, at = now, m = { getId: () => id, getFrom: () => from, getPlainBody: () => body, isDraft: () => false, getDate: () => new Date(at), getHeader: (h) => headers[h] ?? "", getThread: () => threads[thread] }; (threads[thread] ??= { getId: () => thread, list: [], getMessages() { return this.list; } }).list.push(m); return m; };
   const mail = (to, subject, body, o) => { if (failMail) throw new Error("Quota reached"); const t = `t${++n}`; sent.push({ to, subject, body, html: o?.htmlBody, at: (now - START) / MIN, thread: t }); return msg("owner@me.example", body, t); };
   class Clock extends Date { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } }
   const ctx = vm.createContext({ Date: Clock, console,
     Session: { getScriptTimeZone: () => "UTC", getEffectiveUser: () => ({ getEmail: () => "owner@me.example" }) },
-    SpreadsheetApp: { getActiveSpreadsheet: () => book, openById: () => book, flush() {} },
+    SpreadsheetApp: { getActiveSpreadsheet: () => book, openById: () => book, flush() {}, newDataValidation: () => ({ requireValueInList() { return this; }, build() {} }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; } }) },
     ScriptApp: { getProjectTriggers: () => [...triggers], deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1), getService: () => ({ getUrl: () => "https://script/exec" }), newTrigger: (f) => ({ timeBased: () => ({ everyMinutes: (m) => ({ create: () => triggers.push({ m, getHandlerFunction: () => f }) }) }) }) },
     LockService: { getScriptLock: () => ({ waitLock() { assert.ok(!locked, "lock taken twice"); locked = true; }, releaseLock() { locked = false; } }) },
@@ -63,6 +63,25 @@ test("a yes is passed on once, with their details, and stops the emails", () => 
   assert.match(w.team()[0].body, /0400111222[^]*Blocked drain[^]*call me at 3/); assert.ok(!w.team()[0].body.includes("Reply STOP"));
   const s = world(); s.form(); for (const t of ["Yes please", "STOP"]) s.msg("sam@x.example", t, s.person()[0].thread); s.run(5);
   assert.equal(s.leads()[0].Status, "Do not contact"); assert.equal(s.team().length, 0);
+});
+test("the sheet shows which emails are done, and Interested and Do not contact as Yes or No", () => {
+  const cols = (w) => { const l = w.leads()[0]; return [l["Email 1"], l["Email 2"], l["Email 3"], l.Interested, l["Do not contact"]].map((x) => x.split(" ")[0]).join(); };
+  const w = world(); w.form(); assert.equal(cols(w), "Done,Waiting,Waiting,No,No"); w.run(2); assert.equal(cols(w), "Done,Done,Waiting,No,No");
+  w.msg("sam@x.example", "yes", w.person()[0].thread); w.run(1); assert.equal(cols(w), "Done,Done,Stopped,Yes,No");
+  w.msg("sam@x.example", "stop", w.person()[0].thread); w.run(1); assert.equal(cols(w), "Done,Done,Stopped,No,Yes");
+  const f = world(); f.form(); f.run(8); assert.equal(cols(f), "Done,Done,Done,No,No");
+});
+test("setting a column to Yes by hand stops the emails", () => {
+  for (const h of ["Interested", "Do not contact"]) {
+    const w = world(); w.form(); const rows = w.sheets.Leads.rows; rows[1][rows[0].indexOf(h)] = "Yes"; w.run(10);
+    assert.equal(w.leads()[0].Status, h); assert.equal(w.person().length, 1); assert.equal(w.team().length, 0);
+  }
+});
+test("a sheet with the older columns is moved over without losing leads or sending twice", () => {
+  const w = world(); w.form(); w.run(3); const s = w.sheets.Leads, l = w.leads()[0];
+  const now = s.rows[0], old = [...now.slice(0, 7), "Emails sent", ...now.slice(12)], row = s.rows[1];
+  s.rows.splice(0, 2, old, old.map((h) => (h === "Emails sent" ? 2 : row[now.indexOf(h)])));
+  w.run(10); assert.equal(w.leads()[0].Mobile, l.Mobile); assert.equal(w.leads()[0].Status, "Finished"); assert.deepEqual(w.person().map((x) => x.at), [0, 2, 5]);
 });
 test("late replies still count, and nothing is sent or passed on twice", () => {
   for (const testMode of [true, false]) {

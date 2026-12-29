@@ -43,6 +43,8 @@ Use a second email address of your own as the customer.
 ## Good to know
 
 - A lead is saved before any email is sent. If an email fails, the error shows under "Problem" and it is tried again.
+- **Email 1**, **Email 2** and **Email 3** show "Waiting", "Done" with the time, or "Stopped". The script reads them to know which email is next.
+- **Interested** and **Do not contact** are Yes or No. Set either to Yes by hand and the emails stop at the next check.
 - Replies are sorted by simple word patterns, not AI. Any reply stops the emails, and an unclear one is left as "Replied" for a person to read.
 - Late replies still count. After the emails stop, replies are checked for 30 more days (3 hours in test mode), so a late STOP or YES still updates the sheet.
 - Out-of-office messages do not stop the follow-up. An address that rejects our email does.

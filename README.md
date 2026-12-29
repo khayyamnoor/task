@@ -1,5 +1,7 @@
 # Lead sorter
 
+This is part 1. Part 2, the enquiry form and follow-up emails, is in [part-2](part-2/README.md).
+
 A web page that takes a list of businesses, decides which ones to contact, and writes a first email for each one worth contacting. It explains every decision with a quote or field from the listing. It cannot send email.
 
 ## What it does

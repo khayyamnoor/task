@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<base target="_top">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#eef3f6;color:#14252f;font:16px/1.5 system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:40px 20px}
+h1{margin:0 0 4px;font-size:28px;line-height:1.2}p{margin:0 0 20px}
+form,.box{background:#fff;border:1px solid #cfdae0;border-radius:10px;padding:24px;display:grid;gap:16px}
+label{font-weight:600}input,textarea{display:block;width:100%;margin-top:4px;padding:11px 12px;border:1px solid #7d909b;border-radius:6px;font:16px/1.4 system-ui,sans-serif;color:inherit}
+button{padding:13px 20px;border:0;border-radius:6px;background:#0a5c8a;color:#fff;font:600 17px system-ui,sans-serif;cursor:pointer}button:disabled{opacity:.6}
+:focus-visible{outline:3px solid #f2a93b;outline-offset:1px}.trap{position:absolute;left:-9999px}#msg{margin:0;color:#a3281d;font-weight:600}#msg:empty{display:none}
+</style>
+</head>
+<body><main>
+<? if (stopCode) { ?>
+  <h1><?= business ?></h1>
+  <div class="box"><p id="text" style="margin:0" role="status">Stop getting follow-up emails about your enquiry?</p><button id="stop" data-code="<?= stopCode ?>">Yes, stop the emails</button></div>
+<? } else { ?>
+  <h1><?= business ?></h1>
+  <p>Tell us what's going on and we'll call you.</p>
+  <form id="form">
+    <label>Name<input name="name" autocomplete="name" maxlength="80" required></label>
+    <label>Mobile<input name="mobile" type="tel" autocomplete="tel" maxlength="30" placeholder="0400 000 000" required></label>
+    <label>Email<input name="email" type="email" autocomplete="email" maxlength="120" required></label>
+    <label>What do you need?<textarea name="need" rows="4" maxlength="1000" placeholder="Blocked drain in the kitchen" required></textarea></label>
+    <div class="trap" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <p id="msg" role="alert"></p>
+    <button id="send">Send enquiry</button>
+  </form>
+  <div class="box" id="done" role="status" hidden><p style="margin:0"><b>Thanks, we've got your enquiry.</b><br>We'll be in touch soon.</p></div>
+<? } ?>
+</main>
+<script>
+var byId = function (id) { return document.getElementById(id); };
+if (byId('form')) byId('form').onsubmit = function (e) {
+  e.preventDefault();
+  var data = {}; new FormData(e.target).forEach(function (v, k) { data[k] = v; });
+  var done = function (text) { byId('send').disabled = false; byId('send').textContent = 'Send enquiry'; byId('msg').textContent = text; };
+  byId('msg').textContent = ''; byId('send').disabled = true; byId('send').textContent = 'Sending...';
+  google.script.run.withSuccessHandler(function (r) { if (r && r.ok) { byId('form').hidden = true; byId('done').hidden = false; } else done(r ? r.message : 'Please try again.'); })
+    .withFailureHandler(function () { done('Sorry, that did not send. Please try again.'); }).submitEnquiry(data);
+};
+if (byId('stop')) byId('stop').onclick = function () {
+  var b = byId('stop'); b.disabled = true;
+  google.script.run.withSuccessHandler(function (ok) { b.hidden = true; byId('text').textContent = ok ? "Done. We won't email you about this again." : 'This link is not valid. Reply STOP to any of our emails instead.'; })
+    .withFailureHandler(function () { b.disabled = false; byId('text').textContent = 'That did not work. Please try again.'; }).optOut(b.dataset.code);
+};
+</script>
+</body></html>

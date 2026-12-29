@@ -14,13 +14,14 @@ export function parseTable(text, sep) {
 }
 
 export const COLUMNS = ["id", "name", "suburb", "trade", "staff", "email", "email_checked", "do_not_contact", "page_text"];
+export const RESULT_COLUMNS = ["id", "decision", "reason", "evidence", "subject", "body"];
 
 /** Reads CSV or a paste from a spreadsheet, with or without a heading row. */
 export function parseListings(text) {
   text = text.replace(/^\uFEFF/, "");
   const table = parseTable(text, text.includes("\t") ? "\t" : ",");
   if (!table.length) throw new Error("Add some listings first.");
-  const head = table[0].map((h) => h.trim().toLowerCase().replace(/[\s-]+/g, "_"));
+  const head = table[0].map((h) => h.trim().toLowerCase().replace(/[\s-]+/g, "_")).map((h) => (h === "type" ? "trade" : h));
   const hasHead = COLUMNS.every((c) => head.includes(c));
   const order = hasHead ? COLUMNS.map((c) => head.indexOf(c)) : COLUMNS.map((_, i) => i);
   const site = hasHead ? head.indexOf("website") : -1; // optional column

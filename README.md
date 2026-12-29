@@ -17,7 +17,14 @@ A web page that takes a list of businesses, decides which ones to contact, and w
 
 "Do not contact" always beats "Check first".
 
-The finished answers for the 20 sample listings are in [results/sample-results.csv](results/sample-results.csv): ID, decision, reason, evidence, address, subject and body. Those five emails were written one by one, so their wording differs from what Basic mode produces.
+The finished answers for the 20 sample listings are in [results/sample-results.csv](results/sample-results.csv): id, decision, reason, evidence, subject and body. Claude wrote those five emails in advance. The website shows the same ones for the samples. Rebuild the file with `node scripts/sample-results.mjs`.
+
+## Trying it
+
+The page opens with the 20 samples already sorted. Two more buttons show it at size:
+
+- **500 test rows** copies the made-up samples 25 times with new names and emails: 125 contact, 75 check first, 300 do not contact.
+- **500 real businesses** fetches independent Sydney businesses with a listed phone number, live from [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors, ODbL). OpenStreetMap has no staff numbers and its emails are unchecked, so these start in "Check first". Fill in `staff` and set `email_checked` to yes once a person has confirmed them.
 
 ## Visiting websites
 
@@ -26,7 +33,7 @@ Add a `website` column and tick **Visit websites**. The home, contact and about 
 - If a website cannot be read, the business goes to "Check first".
 - It follows each site's robots.txt and only opens public web addresses.
 - Sites that build their page with JavaScript may show no text, so they also go to "Check first".
-- It does not search for new businesses, and it does not collect email addresses.
+- It does not collect email addresses.
 
 ## Two modes
 
@@ -42,7 +49,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 and choose "Load the 20 samples". Run the tests with `npm test`.
+Open http://localhost:3000 and the 20 samples are already sorted. Run the tests with `npm test`.
 
 ## Put it on Vercel
 

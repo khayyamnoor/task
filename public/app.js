@@ -1,16 +1,23 @@
-import { parseListings, toCsv } from "./lib/csv.js";
+import { parseListings, toCsv, COLUMNS, RESULT_COLUMNS } from "./lib/csv.js";
 import { parseLists, decideAll } from "./lib/rules.js";
 import { buildEmail, checkDraft } from "./lib/email.js";
 import { readPage, writeDraft } from "./lib/basic.js";
+import { fetchBusinesses } from "./lib/osm.js";
+import { make500 } from "./sample/make500.js";
+import sampleLists from "./sample/lists.js";
+import sampleDrafts from "./sample/drafts.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 const SAVED = ["suppression", "contacted", "clients", "s_name", "s_company", "s_email", "s_phone"];
-let results = [], filter = "All";
+let results = [], filter = "All", samples = [];
+const LISTS = ["suppression", "contacted", "clients"];
+let demoLists = sampleLists; // lists put there by a demo button, so safe to replace
 
-const now = new Date(); $("today").value = new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const localToday = () => { const n = new Date(); return new Date(n - n.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+$("today").value = localToday();
 for (const id of SAVED) { const v = localStorage.getItem(id); if (v !== null) $(id).value = v; }
-fetch("/api/ai").then((r) => r.json()).then(({ ai, sites }) => {
+const checkServer = () => fetch("/api/ai").then((r) => r.json()).then(({ ai, sites }) => {
   $("siteBox").hidden = !sites;
   if (!ai) return;
   const o = $("mode").options[1]; o.disabled = false; o.textContent = "AI (Claude)"; $("mode").value = "ai"; showPassword();
@@ -18,9 +25,27 @@ fetch("/api/ai").then((r) => r.json()).then(({ ai, sites }) => {
 const showPassword = () => { $("pwBox").hidden = $("mode").value !== "ai" && !$("sites").checked; };
 $("mode").onchange = $("sites").onchange = showPassword;
 
-$("sample").onclick = async () => {
-  const [csv, lists] = await Promise.all([fetch("/sample/listings.csv").then((r) => r.text()), import("./sample/lists.js")]);
-  $("listings").value = csv; for (const [k, v] of Object.entries(lists.default)) $(k).value = v;
+const ownLists = () => LISTS.some((k) => $(k).value.trim() && $(k).value !== demoLists[k] && $(k).value !== sampleLists[k]);
+function load(listings, lists) {
+  if (lists) {
+    if (ownLists() && !confirm("This replaces your suppression, contacted and client lists with demo ones. Continue?")) return false;
+    demoLists = lists; for (const [k, v] of Object.entries(lists)) $(k).value = v;
+  }
+  $("listings").value = toCsv(listings, [...COLUMNS, "website"]).slice(1); $("results").hidden = true;
+  return true;
+}
+const sortNow = () => $("form").requestSubmit();
+$("sample").onclick = () => load(samples, sampleLists) && sortNow();
+$("test500").onclick = () => { const t = make500(samples, sampleLists.today); if (load(t.listings, t.lists)) sortNow(); };
+$("osm").onclick = async () => {
+  $("osm").disabled = true; say("Finding businesses on OpenStreetMap...");
+  try {
+    const found = await fetchBusinesses(500); load(found);
+    // Demo lists are cleared; the person's own lists always stay and are applied.
+    if (!ownLists()) for (const k of LISTS) $(k).value = "";
+    $("today").value = localToday(); say(`Loaded ${found.length} real businesses. ${found.filter((l) => l.website).length} have a website, ${found.filter((l) => l.email).length} have an email. Now choose Sort the leads.`);
+  } catch (e) { say(e.message, true); }
+  $("osm").disabled = false;
 };
 $("file").onchange = async (e) => { const f = e.target.files[0]; if (f) $("listings").value = await f.text(); e.target.value = ""; };
 
@@ -75,11 +100,15 @@ $("form").onsubmit = async (e) => {
       const clean = chosen.map((r) => { const l = byId.get(r.id), bad = facts[r.id].instruction_to_ai; return { ...l, page_text: bad ? l.page_text.replace(bad, "").trim() : l.page_text }; });
       const r = await ask("/api/ai", clean, visit ? 5 : 10, "Writing emails", forAi("draft")); drafts = r.out; if (r.failed) notes.push(`Some emails were not written. ${r.failed}`);
     }
+    let usedSamples = false;
     for (const r of chosen) {
-      const l = byId.get(r.id), d = ai ? drafts[r.id] : writeDraft(l, facts[r.id]);
+      const l = byId.get(r.id), isSample = samples.some((s) => s.id === l.id && s.name === l.name && s.page_text === l.page_text);
+      const d = ai ? drafts[r.id] : (isSample && sampleDrafts[r.id]) || writeDraft(l, facts[r.id]);
+      if (!ai && isSample) usedSamples = true;
       r.problems = checkDraft(d, l, facts[r.id], sender);
       if (!r.problems.length) { const m = buildEmail(d.message, sender); Object.assign(r, { pain_point: d.pain_point, subject: d.subject, body: m.text, html: m.html, words: m.words }); }
     }
+    if (usedSamples) notes.push("Claude wrote these sample emails in advance. Other listings get set wording in Basic mode.");
     if (!sender.email) notes.push("Add your reply email to put the Stop button in the emails.");
     if (skipped.length) notes.push(`${skipped.length} line(s) were skipped because they do not have all the columns. First: "${skipped[0]}"`);
     $("notice").textContent = notes.join(" "); $("notice").hidden = !notes.length;
@@ -120,6 +149,11 @@ function card(r) {
 
 $("download").onclick = () => {
   const rows = results.map((r) => ({ ...r, reason: r.problems?.length ? `${r.reason} Email needs writing by hand.` : r.reason }));
-  const a = el("a"); a.href = URL.createObjectURL(new Blob([toCsv(rows, ["id", "decision", "reason", "evidence", "to", "pain_point", "subject", "body"])], { type: "text/csv" }));
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([toCsv(rows, RESULT_COLUMNS)], { type: "text/csv" }));
   a.download = "lead-decisions.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+
+// First visit: show the 20 samples already sorted. Someone's own saved lists are left alone.
+samples = parseListings(await fetch("/sample/listings.csv").then((r) => r.text())).listings;
+if (!ownLists()) { load(samples, sampleLists); sortNow(); }
+await checkServer();

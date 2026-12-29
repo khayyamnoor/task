@@ -6,13 +6,14 @@
 <link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script>
 </head>
 <body>
-<header><h1>Lead sorter</h1><p>Add business listings. See who to contact, why, and a first email for each. Nothing is ever sent from here.</p></header>
+<header><h1>Lead sorter</h1><p>See which businesses to contact, why, and a first email for each. Nothing is ever sent from here.</p></header>
 <main>
 <form id="form">
   <section>
-    <div class="bar"><h2>Listings</h2><span><button type="button" id="sample">Load the 20 samples</button> <label class="button">Upload CSV<input type="file" id="file" accept=".csv,.tsv,.txt"></label></span></div>
+    <div class="bar"><h2>Listings</h2><span><button type="button" id="sample">20 samples</button> <button type="button" id="test500">500 test rows</button> <button type="button" id="osm">500 real businesses</button> <label class="button">Upload CSV<input type="file" id="file" accept=".csv,.tsv,.txt"></label></span></div>
     <textarea id="listings" rows="7" spellcheck="false" aria-label="Listings" placeholder="Paste from a spreadsheet, or upload a CSV"></textarea>
     <p class="hint">Columns: id, name, suburb, trade, staff, email, email_checked, do_not_contact, page_text. Optional: website</p>
+    <p class="hint">Real businesses come live from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>. It has no staff numbers, so they start in Check first.</p>
   </section>
   <section class="grid">
     <label>Suppression list<textarea id="suppression" rows="4" spellcheck="false" placeholder="One email per line"></textarea></label>

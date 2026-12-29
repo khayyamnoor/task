@@ -7,6 +7,8 @@ import { parseLists, decideAll } from "../public/lib/rules.js";
 import { buildEmail, checkDraft } from "../public/lib/email.js";
 import { readPage, writeDraft } from "../public/lib/basic.js";
 import { isPublicIp, checkUrl, robotsAllows, toText, findLinks } from "../server/website.js";
+import { make500 } from "../public/sample/make500.js";
+import { toListings } from "../public/lib/osm.js";
 import sample from "../public/sample/lists.js";
 
 const csv = readFileSync(new URL("../public/sample/listings.csv", import.meta.url), "utf8");
@@ -92,13 +94,24 @@ test("website column is optional, and an unread website means check first", () =
   assert.equal(one({ website: "shop.example", site_error: "The website was not found." }).decision, "Check first");
 });
 test("500 listings: right totals", () => {
-  const big = Array.from({ length: 25 }, (_, n) => listings.map((l) => ({ ...l, id: `${l.id}-${n}`, name: `${l.name} ${n}`, email: l.email && `n${n}.${l.email}` }))).flat();
-  const own = parseLists({
-    suppression: big.filter((l) => /^B(05|18)-/.test(l.id)).map((l) => l.email).join("\n"),
-    contacted: big.filter((l) => l.id.startsWith("B07-")).map((l) => `${l.email} on 02/12/2026`).join("\n"),
-    clients: big.filter((l) => l.id.startsWith("B01-")).map((l) => l.name).join("\n") });
-  const r = decideAll(big, read(big), own, sample.today), n = (d) => r.filter((x) => x.decision === d).length;
+  const { listings: big, lists: own } = make500(listings, sample.today);
+  const r = decideAll(big, read(big), parseLists(own), own.today), n = (d) => r.filter((x) => x.decision === d).length;
   assert.deepEqual([r.length, n("Contact"), n("Check first"), n("Do not contact")], [500, 125, 75, 300]);
+});
+test("OpenStreetMap rows are never marked contact without a person's check", () => {
+  const ls = toListings([{ type: "node", id: 1, tags: { name: "A", craft: "plumber", phone: "1" } }, { type: "way", id: 2, tags: { name: "B, Co", shop: "car_repair", "contact:email": "b@b.example", website: "b.example", "addr:suburb": "Bondi" } }], 500);
+  assert.deepEqual([ls[0].id, ls[0].email, ls[0].trade], ["OSM-w2", "b@b.example", "car repair"]);
+  assert.ok(run(ls).every((r) => r.decision === "Check first"));
+});
+test("the brief's own table, with a type heading, reads correctly", () => {
+  const p = parseListings([COLUMNS.map((c) => (c === "trade" ? "type" : c)).join("\t"), ...listings.map((l) => COLUMNS.map((c) => l[c]).join("\t"))].join("\n"));
+  assert.equal(p.skipped.length, 0); assert.deepEqual(p.listings, listings);
+});
+test("hand-in file has 20 rows and exactly the six columns", () => {
+  const t = parseTable(readFileSync(new URL("../results/sample-results.csv", import.meta.url), "utf8").slice(1), ",");
+  assert.deepEqual(t[0], ["id", "decision", "reason", "evidence", "subject", "body"]); assert.equal(t.length, 21);
+  assert.equal(t.filter((r) => r[5]).length - 1, 5);
+  for (const r of t.slice(1).filter((r) => r[5])) assert.ok(r[5].split(/\s+/).length < 90);
 });
 test("AI endpoint: locked without a password, and sends a valid request", async () => {
   let sent;

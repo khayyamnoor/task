@@ -6,7 +6,7 @@ const TESTS = {
   opt_out: /\bno (sales|marketing|cold|unsolicited|soliciting)\b|\b(do not|don't|please don't) (contact|email|solicit|cold)|\bnot interested in (sales|marketing)/i,
   closed: /closed permanently|permanently closed|ceased trading|no longer (trading|operating|in business)|closed (down|for good)/i,
   outside_decision_maker: /head office|franchisor|parent company|decisions? (are|is) made by/i,
-  no_phone: /\b(do not|don't|cannot|can't) (take|accept|offer|do)\b[^.]*\b(phone|bookings?|calls?)\b|\bno (phone |telephone )?(bookings|orders|calls)\b|walk-ins only/i,
+  no_phone: /\b(do not|don't|cannot|can't) (take|accept|offer|do)\b[^.]*\b(phone|bookings?|calls?)\b|\bno (phone |telephone )?(bookings|orders|calls)\b/i,
   takes_phone: /\b(call|phone|ring|telephone)\b/i,
 };
 export function readPage(text) {

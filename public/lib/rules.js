@@ -81,6 +81,6 @@ export function decideAll(listings, facts, lists, today) {
     if (stop.length) return { ...base, decision: "Do not contact", ...stop[0] };
     if (check.length) return { ...base, decision: "Check first", ...check[0] };
     return { ...base, decision: "Contact", to: l.email, evidence: f.takes_phone,
-      reason: `In Greater Sydney, ${staff} staff, takes phone bookings or jobs.` + (past ? ` Last contacted ${days} days ago (${past.date}), so past the ${COOL_OFF_DAYS}-day limit.` : "") };
+      reason: `In Greater Sydney, ${staff} staff, takes phone bookings or jobs.` + (past ? ` Last contacted ${days} days ago (${past.date}), so past the ${COOL_OFF_DAYS}-day limit.` : "") + (warning ? " Their page has text telling AI tools what to do. We ignored it." : "") };
   });
 }

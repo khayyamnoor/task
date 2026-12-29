@@ -12,7 +12,7 @@ const csv = readFileSync(new URL("../public/sample/listings.csv", import.meta.ur
 const { listings } = parseListings(csv), lists = parseLists(sample);
 const read = (ls) => Object.fromEntries(ls.map((l) => [l.id, readPage(l.page_text)]));
 const run = (ls, f = read(ls)) => decideAll(ls, f, lists, sample.today);
-const sender = { name: "Mark Dixon", company: "SAS 33", email: "mark@example.com", phone: "02 5550 0000" };
+const sender = { name: "Mark Dixon", company: "Saas33", email: "mark@example.com", phone: "02 5550 0000" };
 const ids = (rs, d) => rs.filter((r) => r.decision === d).map((r) => r.id).join(" ");
 const base = { ...listings[1], id: "X1", name: "Test Co", email: "x@test.example" };
 const one = (change) => run([{ ...base, ...change }])[0];

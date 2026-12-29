@@ -13,6 +13,9 @@ const HEADERS = ['Lead ID', 'Created', 'Name', 'Mobile', 'Email', 'What they nee
   'Enquiries', 'Last enquiry', 'Why it stopped', 'Owner alerted', 'Problem', 'Thread IDs', 'Message IDs', 'Stop code'];
 const LOG_HEADERS = ['Time', 'Lead ID', 'Name', 'Mobile', 'Email', 'What they need', 'New or repeat'];
 const FOLLOWING = 'Following up';
+// Times are kept as text in the script's time zone. Real date cells shifted by hours when Sheets saved and reloaded them.
+const TIME_FORMAT = 'yyyy-MM-dd HH:mm:ss';
+const TIME_COLUMNS = ['Created', 'Last email', 'Next email due', 'Last enquiry', 'Owner alerted'];
 
 function unit_() { return CONFIG.TEST_MODE ? 60 * 1000 : 24 * 60 * 60 * 1000; }
 function waits_() { return [0, 2 * unit_(), 5 * unit_()]; } // counted from the first enquiry
@@ -187,7 +190,7 @@ function stop_(lead, status, why) { lead.Status = status; lead['Why it stopped']
 function sheet_(name) { return SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')).getSheetByName(name); }
 function leads_() {
   const rows = sheet_('Leads').getDataRange().getValues(), heads = rows.shift();
-  return rows.map((r, i) => Object.assign(Object.fromEntries(heads.map((h, c) => [h, r[c]])), { row: i + 2 })).filter((l) => l['Lead ID']);
+  return rows.map((r, i) => Object.assign(Object.fromEntries(heads.map((h, c) => [h, time_(h, r[c])])), { row: i + 2 })).filter((l) => l['Lead ID']);
 }
 function save_(lead) {
   const s = sheet_('Leads'), values = HEADERS.map((h) => cell_(lead[h]));
@@ -195,8 +198,12 @@ function save_(lead) {
   else { s.appendRow(values); lead.row = s.getLastRow(); }
   SpreadsheetApp.flush();
 }
-/** Text is stored as text: keeps the 0 in 04... and stops a typed formula from running. */
-function cell_(x) { return typeof x === 'string' && x ? "'" + x : x; }
+function time_(column, x) { return TIME_COLUMNS.indexOf(column) >= 0 && typeof x === 'string' && x ? Utilities.parseDate(x, Session.getScriptTimeZone(), TIME_FORMAT) : x; }
+/** Text and times are stored as text: keeps the 0 in 04..., and stops a typed formula from running. */
+function cell_(x) {
+  if (x instanceof Date) x = Utilities.formatDate(x, Session.getScriptTimeZone(), TIME_FORMAT);
+  return typeof x === 'string' && x ? "'" + x : x;
+}
 function add_(list, id) { const l = String(list).split(',').filter(Boolean); if (l.indexOf(id) < 0) l.push(id); return l.join(','); }
 function escape_(s) { return String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'); }
 function attempt_(lead, fn) { try { fn(); } catch (err) { lead.Problem = String(err.message || err).slice(0, 200); save_(lead); } } // the next check tries again

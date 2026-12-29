@@ -8,19 +8,19 @@ const MIN = 60000, START = Date.parse("2026-12-29T00:00:00Z");
 
 function world({ testMode = true } = {}) {
   let now = START, n = 0, failMail = false; const sheets = {}, props = {}, triggers = [], sent = [], threads = {}; let locked = false;
-  const strip = (v) => (typeof v === "string" && v[0] === "'" ? v.slice(1) : v);
+  const strip = (v) => (assert.ok(!(v instanceof Date), "a date cell can shift time zones, store text"), typeof v === "string" && v[0] === "'" ? v.slice(1) : v);
   const sheet = () => { const rows = []; return { rows, getLastRow: () => rows.length, appendRow: (r) => rows.push(r.map(strip)), setFrozenRows() {}, getDataRange: () => ({ getValues: () => rows.map((r) => [...r]) }), getRange: (row) => ({ setValues: ([v]) => { rows[row - 1] = v.map(strip); } }) }; };
   const book = { getId: () => "S", getUrl: () => "https://sheet", getSheetByName: (x) => sheets[x], insertSheet: (x) => (sheets[x] = sheet()) };
   const msg = (from, body, thread, headers = {}) => { const id = `m${++n}`, at = now, m = { getId: () => id, getFrom: () => from, getPlainBody: () => body, isDraft: () => false, getDate: () => new Date(at), getHeader: (h) => headers[h] ?? "", getThread: () => threads[thread] }; (threads[thread] ??= { getId: () => thread, list: [], getMessages() { return this.list; } }).list.push(m); return m; };
   const mail = (to, subject, body, o) => { if (failMail) throw new Error("Quota reached"); const t = `t${++n}`; sent.push({ to, subject, body, html: o?.htmlBody, at: (now - START) / MIN, thread: t }); return msg("owner@me.example", body, t); };
   class Clock extends Date { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } }
   const ctx = vm.createContext({ Date: Clock, console,
-    Session: { getEffectiveUser: () => ({ getEmail: () => "owner@me.example" }) },
+    Session: { getScriptTimeZone: () => "UTC", getEffectiveUser: () => ({ getEmail: () => "owner@me.example" }) },
     SpreadsheetApp: { getActiveSpreadsheet: () => book, openById: () => book, flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; } }) },
     ScriptApp: { getProjectTriggers: () => [...triggers], deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1), getService: () => ({ getUrl: () => "https://script/exec" }), newTrigger: (f) => ({ timeBased: () => ({ everyMinutes: (m) => ({ create: () => triggers.push({ m, getHandlerFunction: () => f }) }) }) }) },
     LockService: { getScriptLock: () => ({ waitLock() { assert.ok(!locked, "lock taken twice"); locked = true; }, releaseLock() { locked = false; } }) },
-    Utilities: { getUuid: () => `uuid-${String(++n).padStart(6, "0")}` },
+    Utilities: { formatDate: (d) => d.toISOString().slice(0, 19).replace("T", " "), parseDate: (s) => new Clock(`${s.replace(" ", "T")}Z`), getUuid: () => `uuid-${String(++n).padStart(6, "0")}` },
     ContentService: { MimeType: { JSON: 1 }, createTextOutput: (t) => ({ t, setMimeType() { return this; } }) },
     GmailApp: { sendEmail: (...a) => { mail(...a); }, createDraft: (...a) => ({ send: () => mail(...a) }), getThreadById: (id) => threads[id], search: (q) => { const who = q.match(/from:"(.+?)"/)[1]; return Object.values(threads).filter((t) => t.list.some((m) => m.getFrom().includes(who))); } } });
   vm.runInContext(code.replace("TEST_MODE: true", `TEST_MODE: ${testMode}`), ctx);

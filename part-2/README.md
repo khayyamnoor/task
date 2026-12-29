@@ -44,4 +44,5 @@ Use a second email address of your own as the customer.
 - Out-of-office messages do not stop the follow-up. An address that rejects our email does.
 - The customer's own words are not repeated in the emails, so nobody can use the form to send a message to someone else.
 - A free Gmail account can only send to a limited number of people a day, so a busy business would need a paid email service.
+- Times in the sheet are text on purpose. In the first live test, Google Sheets shifted real date cells by hours and an email went out early.
 - `tests/part2.test.mjs` checks all of this with stand-ins for Google's services. It does not replace the live test above.

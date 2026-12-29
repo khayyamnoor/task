@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { parseListings, toCsv, parseTable } from "../public/lib/csv.js";
+import { COLUMNS, parseListings, toCsv, parseTable } from "../public/lib/csv.js";
 import { parseLists, decideAll } from "../public/lib/rules.js";
 import { buildEmail, checkDraft } from "../public/lib/email.js";
 import { readPage, writeDraft } from "../public/lib/basic.js";
+import { isPublicIp, checkUrl, robotsAllows, toText, findLinks } from "../server/website.js";
 import sample from "../public/sample/lists.js";
 
 const csv = readFileSync(new URL("../public/sample/listings.csv", import.meta.url), "utf8");
@@ -38,6 +39,10 @@ test("friendly wording is not mistaken for a no", () => {
   assert.equal(one({ page_text: "No job too small, call for bookings." }).decision, "Contact");
   assert.equal(one({ page_text: "Call us. Please do not email us offers." }).decision, "Do not contact");
 });
+test("ordinary website wording is not a false alarm", () => {
+  const f = readPage("Two simple AI tools for small businesses.\nNo spam, and you can opt out any time.");
+  assert.equal(f.instruction_to_ai, null); assert.equal(f.opt_out, null);
+});
 test("limits: 20 staff and day 91 pass; 21 staff and day 90 do not", () => {
   assert.equal(one({ staff: "20" }).decision, "Contact");
   assert.equal(one({ staff: "21" }).decision, "Do not contact");
@@ -63,9 +68,28 @@ test("email html escapes page text and carries the stop button", () => {
   assert.ok(!m.html.includes("<img") && m.html.includes("mailto:mark@example.com?subject=STOP") && m.text.endsWith("Reply stop and we won't email again."));
 });
 test("spreadsheet paste without headings works, and csv output is safe", () => {
-  const tsv = "email_checked\tdo_not_contact\tpage_text\n" + listings.map((l) => Object.values(l).join("\t")).join("\n");
+  const tsv = "email_checked\tdo_not_contact\tpage_text\n" + listings.map((l) => COLUMNS.map((c) => l[c]).join("\t")).join("\n");
   const p = parseListings(tsv); assert.equal(p.listings.length, 20); assert.equal(p.skipped.length, 1);
   assert.deepEqual(parseTable(toCsv([{ a: '=1,"x"\ny' }], ["a"]).slice(1), ",")[1], ["'=1,\"x\"\ny"]);
+});
+test("website reader refuses private addresses and odd urls", () => {
+  for (const ip of ["127.0.0.1", "10.1.1.1", "169.254.169.254", "192.168.1.1", "172.20.0.1", "100.64.0.1", "::1"]) assert.equal(isPublicIp(ip), false, ip);
+  assert.equal(isPublicIp("8.8.8.8"), true);
+  for (const u of ["http://127.0.0.1", "http://2130706433", "http://[::1]/", "http://localhost", "ftp://a.com", "https://a.com:8080", "https://u:p@a.com"]) assert.throws(() => checkUrl(u), u);
+  assert.equal(checkUrl("shop.com.au").href, "https://shop.com.au/");
+});
+test("website reader follows robots.txt, cleans text and finds contact and about pages", () => {
+  const r = "User-agent: other\nDisallow: /\n\nUser-agent: *\nDisallow: /private\nAllow: /private/ok";
+  assert.deepEqual(["/", "/private/x", "/private/ok"].map((p) => robotsAllows(r, p)), [true, false, true]);
+  assert.equal(robotsAllows("User-agent: *\nDisallow: /", "/"), false);
+  const h = `<head><title>x</title></head><script>bad()</script><p>We don&#39;t take <b>phone</b> bookings.</p><a href="/contact-us#x">C</a><a href="https://else.com/about">A</a>`;
+  assert.deepEqual(toText(h).slice(0, 1), ["We don't take phone bookings."]);
+  assert.deepEqual(findLinks(h, new URL("https://a.com/")).map(String), ["https://a.com/contact-us"]);
+});
+test("website column is optional, and an unread website means check first", () => {
+  const p = parseListings(csv.split("\n").map((l, i) => l.trim() && l.trim() + (i ? ",shop.example" : ",website")).join("\n"));
+  assert.equal(p.listings[1].website, "shop.example");
+  assert.equal(one({ website: "shop.example", site_error: "The website was not found." }).decision, "Check first");
 });
 test("500 listings: right totals", () => {
   const big = Array.from({ length: 25 }, (_, n) => listings.map((l) => ({ ...l, id: `${l.id}-${n}`, name: `${l.name} ${n}`, email: l.email && `n${n}.${l.email}` }))).flat();

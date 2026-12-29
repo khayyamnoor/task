@@ -1,8 +1,8 @@
 // The only server code. Reads pages and writes emails with Claude. It cannot send email.
-import { createHash, timingSafeEqual } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
+import { json, passwordOk } from "../server/auth.js";
 
 const LIMITS = { read: 20, draft: 10 };
 const quote = z.string().nullable();
@@ -34,18 +34,16 @@ Write the way a considerate person talks: everyday words, short sentences, Austr
 };
 
 const Body = z.object({ task: z.enum(["read", "draft"]), listings: z.array(z.object({
-  id: z.string().min(1).max(50), name: z.string().max(200), trade: z.string().max(100), page_text: z.string().max(5000),
+  id: z.string().min(1).max(50), name: z.string().max(200), trade: z.string().max(100), page_text: z.string().max(26000),
 })).min(1).max(20) });
 
-const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const ready = () => !!(process.env.ANTHROPIC_API_KEY && process.env.APP_PASSWORD);
-const hash = (s) => createHash("sha256").update(s).digest();
 
-export function GET() { return json({ ai: ready() }); }
+export function GET() { return json({ ai: ready(), sites: !!process.env.APP_PASSWORD }); }
 
 export async function POST(request) {
   if (!ready()) return json({ error: "AI mode is not set up. Add ANTHROPIC_API_KEY and APP_PASSWORD in Vercel." }, 503);
-  if (!timingSafeEqual(hash(request.headers.get("x-app-password") ?? ""), hash(process.env.APP_PASSWORD))) return json({ error: "Wrong password." }, 401);
+  if (!passwordOk(request)) return json({ error: "Wrong password." }, 401);
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success || body.data.listings.length > LIMITS[body.data.task]) return json({ error: "The listings could not be read. Check for very long page text." }, 400);
   const { task, listings } = body.data;

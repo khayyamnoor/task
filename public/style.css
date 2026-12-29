@@ -13,6 +13,7 @@ textarea{resize:vertical}#listings{font-family:ui-monospace,monospace;font-size:
 button,.button{display:inline-block;padding:8px 14px;border:1px solid #87949a;border-radius:6px;background:#fff;color:var(--ink);font:600 14px/1.4 system-ui,sans-serif;cursor:pointer}
 .button input{position:absolute;opacity:0;width:1px;height:1px;padding:0}.button:focus-within,:focus-visible{outline:3px solid #6bb6a5;outline-offset:1px}
 .primary{background:var(--go);border-color:var(--go);color:#fff;padding:11px 24px;font-size:16px}button:disabled{opacity:.55;cursor:default}
+.tick{display:flex;gap:8px;align-items:center;padding-bottom:10px}.tick input{width:18px;height:18px;margin:0}
 .run{justify-content:flex-start;align-items:flex-end}.run .primary{margin-left:auto}
 #status{min-height:24px}#status.error{color:var(--no);font-weight:600}
 #filters{display:flex;flex-wrap:wrap;gap:8px}#filters [aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}

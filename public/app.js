@@ -10,12 +10,13 @@ let results = [], filter = "All";
 
 const now = new Date(); $("today").value = new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 for (const id of SAVED) { const v = localStorage.getItem(id); if (v !== null) $(id).value = v; }
-fetch("/api/ai").then((r) => r.json()).then(({ ai }) => {
+fetch("/api/ai").then((r) => r.json()).then(({ ai, sites }) => {
+  $("siteBox").hidden = !sites;
   if (!ai) return;
   const o = $("mode").options[1]; o.disabled = false; o.textContent = "AI (Claude)"; $("mode").value = "ai"; showPassword();
 }).catch(() => {});
-const showPassword = () => { $("pwBox").hidden = $("mode").value !== "ai"; };
-$("mode").onchange = showPassword;
+const showPassword = () => { $("pwBox").hidden = $("mode").value !== "ai" && !$("sites").checked; };
+$("mode").onchange = $("sites").onchange = showPassword;
 
 $("sample").onclick = async () => {
   const [csv, lists] = await Promise.all([fetch("/sample/listings.csv").then((r) => r.text()), import("./sample/lists.js")]);
@@ -25,13 +26,14 @@ $("file").onchange = async (e) => { const f = e.target.files[0]; if (f) $("listi
 
 function say(text, error) { $("status").textContent = text; $("status").className = error ? "error" : ""; }
 
-async function askAi(task, listings, size, label) {
+const forAi = (task) => (b) => ({ task, listings: b.map(({ id, name, trade, page_text }) => ({ id, name, trade, page_text })) });
+async function ask(path, listings, size, label, toBody) {
   const batches = [], out = {}; let done = 0, failed = "";
   for (let i = 0; i < listings.length; i += size) batches.push(listings.slice(i, i + size));
   const worker = async () => {
     for (let b; (b = batches.shift());) {
-      const r = await fetch("/api/ai", { method: "POST", headers: { "Content-Type": "application/json", "x-app-password": $("password").value },
-        body: JSON.stringify({ task, listings: b.map(({ id, name, trade, page_text }) => ({ id, name, trade, page_text })) }) }).catch(() => null);
+      const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "x-app-password": $("password").value },
+        body: JSON.stringify(toBody(b)) }).catch(() => null);
       const data = await r?.json().catch(() => null);
       if (r?.ok && data) for (const { id, ...rest } of data.results) out[id] = rest;
       else { failed = data?.error ?? "The server did not answer."; if (r?.status === 401 || r?.status === 503) { batches.length = 0; throw new Error(failed); } }
@@ -51,8 +53,19 @@ $("form").onsubmit = async (e) => {
     for (const id of SAVED) localStorage.setItem(id, $(id).value);
     const sender = { name: $("s_name").value.trim(), company: $("s_company").value.trim(), email: $("s_email").value.trim(), phone: $("s_phone").value.trim() };
     const ai = $("mode").value === "ai", notes = [];
+    const withSite = listings.filter((l) => l.website), visit = $("sites").checked && withSite.length > 0;
+    if (visit) {
+      const { out, failed } = await ask("/api/site", withSite, 4, "Visiting websites", (b) => ({ listings: b.map(({ id, website }) => ({ id, website })) }));
+      for (const l of withSite) {
+        const s = out[l.id];
+        if (s?.text) l.page_text = [l.page_text, s.text].filter(Boolean).join("\n"); else l.site_error = s?.error ?? (failed || "The website could not be opened.");
+      }
+      const n = withSite.filter((l) => l.site_error).length;
+      notes.push(`Visited ${withSite.length - n} of ${withSite.length} websites.${n ? " The rest need a person to look." : ""}`);
+    } else if (withSite.length) notes.push("Websites were not visited, so only the page text in your list was used.");
+    else if ($("sites").checked) notes.push("No listing has a website column, so nothing was visited.");
     let facts;
-    if (ai) { const r = await askAi("read", listings, 20, "Reading pages"); facts = r.out; if (r.failed) notes.push(`Some pages were not read, so they are in Check first. ${r.failed}`); }
+    if (ai) { const r = await ask("/api/ai", listings, visit ? 5 : 20, "Reading pages", forAi("read")); facts = r.out; if (r.failed) notes.push(`Some pages were not read, so they are in Check first. ${r.failed}`); }
     else { facts = Object.fromEntries(listings.map((l) => [l.id, readPage(l.page_text)])); notes.push("Basic mode can miss unusual wording. Read each page yourself before contacting anyone."); }
     results = decideAll(listings, facts, lists, $("today").value);
     const byId = new Map(listings.map((l) => [l.id, l])), chosen = results.filter((r) => r.decision === "Contact");
@@ -60,7 +73,7 @@ $("form").onsubmit = async (e) => {
     if (ai && chosen.length) {
       // Text aimed at AI tools is removed before the page goes back for drafting.
       const clean = chosen.map((r) => { const l = byId.get(r.id), bad = facts[r.id].instruction_to_ai; return { ...l, page_text: bad ? l.page_text.replace(bad, "").trim() : l.page_text }; });
-      const r = await askAi("draft", clean, 10, "Writing emails"); drafts = r.out; if (r.failed) notes.push(`Some emails were not written. ${r.failed}`);
+      const r = await ask("/api/ai", clean, visit ? 5 : 10, "Writing emails", forAi("draft")); drafts = r.out; if (r.failed) notes.push(`Some emails were not written. ${r.failed}`);
     }
     for (const r of chosen) {
       const l = byId.get(r.id), d = ai ? drafts[r.id] : writeDraft(l, facts[r.id]);

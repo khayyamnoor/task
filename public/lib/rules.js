@@ -69,8 +69,9 @@ export function decideAll(listings, facts, lists, today) {
     add(check, l.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(l.email), "The email does not look right.", `email: ${l.email}`);
     add(check, l.email && l.email_checked.toLowerCase() !== "yes", "The email has not been checked.", `email_checked: ${l.email_checked || "(blank)"}`);
     add(check, f.outside_decision_maker, "Someone else makes the decision.", f.outside_decision_maker);
-    add(check, !readable, "The page could not be read reliably.", l.page_text || "page_text: (blank)");
-    add(check, readable && !f.takes_phone && !f.no_phone, "The page does not say if they take phone bookings.", l.page_text || "page_text: (blank)");
+    add(check, l.site_error, "Their website could not be read.", `${l.website}: ${l.site_error}`);
+    add(check, !readable, "The page could not be read reliably.", l.page_text.slice(0, 300) || "page_text: (blank)");
+    add(check, readable && !f.takes_phone && !f.no_phone, "The page does not say if they take phone bookings.", l.page_text.slice(0, 300) || "page_text: (blank)");
     add(check, area === "unknown", "Not sure this suburb is in Greater Sydney.", `suburb: ${l.suburb || "(blank)"}`);
     add(check, staff === null, "The staff number is missing or unclear.", `staff: ${l.staff || "(blank)"}`);
     add(check, dnc !== "yes" && dnc !== "no", "The do-not-contact field is unclear.", `do_not_contact: ${l.do_not_contact || "(blank)"}`);

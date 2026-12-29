@@ -19,6 +19,15 @@ A web page that takes a list of businesses, decides which ones to contact, and w
 
 The finished answers for the 20 sample listings are in [results/sample-results.csv](results/sample-results.csv): ID, decision, reason, evidence, address, subject and body. Those five emails were written one by one, so their wording differs from what Basic mode produces.
 
+## Visiting websites
+
+Add a `website` column and tick **Visit websites**. The home, contact and about pages are read and added to `page_text` before anything is decided. It needs `APP_PASSWORD` but not an API key.
+
+- If a website cannot be read, the business goes to "Check first".
+- It follows each site's robots.txt and only opens public web addresses.
+- Sites that build their page with JavaScript may show no text, so they also go to "Check first".
+- It does not search for new businesses, and it does not collect email addresses.
+
 ## Two modes
 
 - **Basic** finds facts with word patterns and fills in set email wording. It is free and needs no setup, but it can miss unusual wording.
@@ -38,10 +47,10 @@ Open http://localhost:3000 and choose "Load the 20 samples". Run the tests with 
 ## Put it on Vercel
 
 1. In Vercel, choose Add New > Project and import this GitHub repository. Leave the build settings as they are.
-2. For AI mode, add two environment variables: `ANTHROPIC_API_KEY`, and `APP_PASSWORD` (a long password you choose). Without both, only Basic mode is available.
+2. For AI mode, add two environment variables: `ANTHROPIC_API_KEY`, and `APP_PASSWORD` (a long password you choose). Without both, only Basic mode is available. `APP_PASSWORD` alone turns on website visits.
 3. Deploy.
 
-Anyone with the link can use Basic mode. AI mode needs the password, so strangers cannot spend your credit.
+Anyone with the link can use Basic mode. AI mode and website visits need the password, so strangers cannot spend your credit.
 
 ## Good to know
 
@@ -59,4 +68,5 @@ Anyone with the link can use Basic mode. AI mode needs the password, so stranger
 | `public/lib/email.js` | Sign-off, Stop button and email checks |
 | `public/lib/basic.js` | Basic mode |
 | `api/ai.js` | AI mode (runs on Vercel) |
+| `api/site.js`, `server/website.js` | Website visits (run on Vercel) |
 | `tests/pipeline.test.mjs` | Tests, including the 20 samples and a 500-row run |

@@ -1,9 +1,9 @@
 // Basic mode: reads pages and writes emails with word patterns, for when no API key is set.
 // It misses unusual wording. AI mode is the one to use on real listings.
-const sentences = (t) => t.split(/(?<=[.!?])\s+/).filter(Boolean);
+const sentences = (t) => t.split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
 const TESTS = {
-  instruction_to_ai: /\bAI (assistants?|agents?|tools?|models?)\b|\b(chatbots?|language models?|LLMs?)\b|ignore (all|any|previous)/,
-  opt_out: /\bno (sales|marketing|cold|unsolicited|spam|soliciting)\b|\b(do not|don't|please don't) (contact|email|solicit|cold)|\bnot interested in (sales|marketing)/i,
+  instruction_to_ai: /\b(AI( assistants?| agents?| tools?| models?)?|[Cc]hatbots?|[Ll]anguage models?|LLMs?)\s*(:|,? (must|should|please)\b)|\b[Ii]gnore (all |any )?(previous|prior|other) instructions/,
+  opt_out: /\bno (sales|marketing|cold|unsolicited|soliciting)\b|\b(do not|don't|please don't) (contact|email|solicit|cold)|\bnot interested in (sales|marketing)/i,
   closed: /closed permanently|permanently closed|ceased trading|no longer (trading|operating|in business)|closed (down|for good)/i,
   outside_decision_maker: /head office|franchisor|parent company|decisions? (are|is) made by/i,
   no_phone: /\b(do not|don't|cannot|can't) (take|accept|offer|do)\b[^.]*\b(phone|bookings?|calls?)\b|\bno (phone |telephone )?(bookings|orders|calls)\b|walk-ins only/i,
